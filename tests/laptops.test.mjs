@@ -11,13 +11,12 @@ test('only released stock has public prices and checkout links', async () => {
   assert.equal(new Set(products.map(p => p.serial)).size, 16);
   assert.deepEqual(products.filter(p => p.archived).map(p => p.stockNumber), [32, 33, 34, 35, 36]);
   const displayed = visibleProducts(products);
-  assert.equal(displayed.length, 11);
-  assert.ok(displayed.every(p => ![32, 33, 34, 35, 36].includes(p.stockNumber)));
+  assert.deepEqual(displayed.map(p => p.stockNumber), [28, 30, 31]);
   assert.deepEqual(visibleProducts(products, 'MSI').map(p => p.stockNumber), [30, 31]);
-  assert.deepEqual(displayed.filter(isHeavierLaptop).map(p => p.stockNumber), [27, 28, 29, 30]);
+  assert.deepEqual(displayed.filter(isHeavierLaptop).map(p => p.stockNumber), [28, 30]);
   const soldSnapshot = { schemaVersion: 1, products: { 'laptop-28': { remaining: 0, available: false } } };
   assert.ok(!visibleProducts(products, 'all', soldSnapshot).some(p => p.stockNumber === 28));
-  const forSale = displayed.filter(p => p.saleStatus === 'available');
+  const forSale = displayed;
   assert.deepEqual(forSale.map(p => p.stockNumber), [28, 30, 31]);
   assert.deepEqual(forSale.map(p => p.priceInCents), [72500, 110000, 110000]);
   assert.equal(new Set(forSale.map(p => p.stripePaymentLinkId)).size, 3);
@@ -28,7 +27,7 @@ test('only released stock has public prices and checkout links', async () => {
     assert.equal(saleState(product, null).available, true);
     assert.equal(saleState(product, null).confirmed, false);
   }
-  for (const product of displayed.filter(p => p.saleStatus !== 'available')) {
+  for (const product of products.filter(p => p.saleStatus !== 'available')) {
     assert.equal(product.priceInCents, null);
     assert.equal(product.paymentLink, undefined);
     assert.deepEqual(saleState(product, null), { label: 'Not yet for sale', available: false });

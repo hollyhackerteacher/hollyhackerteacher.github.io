@@ -153,14 +153,19 @@ function card(product) {
 }
 
 export function visibleProducts(catalog, modelFilter = 'all', snapshot = null) {
-  return catalog.filter(p => p.archived !== true &&
-    !(p.saleStatus === 'available' && snapshot?.schemaVersion === 1 && snapshot.products?.[p.id]?.remaining === 0) &&
+  return catalog.filter(p => p.archived !== true && p.saleStatus === 'available' &&
+    !(snapshot?.schemaVersion === 1 && snapshot.products?.[p.id]?.remaining === 0) &&
     (modelFilter === 'all' || p.model.startsWith(modelFilter)));
 }
 
 function render() {
+  document.querySelectorAll('[data-filter]').forEach(button => {
+    if (button.dataset.filter !== 'all') button.hidden = !visibleProducts(products, button.dataset.filter, inventory).length;
+  });
+  if (filter !== 'all' && !visibleProducts(products, filter, inventory).length) filter = 'all';
+  document.querySelectorAll('[data-filter]').forEach(button => button.classList.toggle('active', button.dataset.filter === filter));
   grid.replaceChildren(...visibleProducts(products, filter, inventory)
-    .sort((a, b) => Number(b.saleStatus === 'available') - Number(a.saleStatus === 'available') || a.stockNumber - b.stockNumber).map(card));
+    .sort((a, b) => a.stockNumber - b.stockNumber).map(card));
   grid.setAttribute('aria-busy', 'false');
   const live = visibleProducts(products, 'all', inventory).filter(p => saleState(p, inventory).confirmed).length;
   const checked = Date.parse(inventory?.checkedAt || '');

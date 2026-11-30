@@ -495,7 +495,7 @@
       "stripePaymentLinkId": "plink_1UhcpQHhS4wvEd3QJ8vsee3Y",
       "stripeProductId": "prod_Vj4zgZqojeGOut",
       "stripePriceId": "price_1UhcpAHhS4wvEd3QCrRxQTo3",
-      "photos": ["creatorpro-16-view-2.webp", "creatorpro-16-view-1.webp", "creatorpro-16-view-5.webp", "creatorpro-16-view-3.webp"]
+      "photos": ["creatorpro-16-front.webp", "creatorpro-16-rear.webp", "creatorpro-16-left.webp", "creatorpro-16-right.webp"]
     },
     {
       "id": "laptop-39",
@@ -522,7 +522,7 @@
       "stripePaymentLinkId": "plink_1UhcpRHhS4wvEd3QlAyoKVeG",
       "stripeProductId": "prod_Vj4zVr55pRhtEE",
       "stripePriceId": "price_1UhcpBHhS4wvEd3QsFjT1IwZ",
-      "photos": ["creatorpro-16-view-2.webp", "creatorpro-16-view-1.webp", "creatorpro-16-view-5.webp", "creatorpro-16-view-3.webp"]
+      "photos": ["creatorpro-16-front.webp", "creatorpro-16-rear.webp", "creatorpro-16-left.webp", "creatorpro-16-right.webp"]
     }
   ]
 }

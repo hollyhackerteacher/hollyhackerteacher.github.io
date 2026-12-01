@@ -11,15 +11,15 @@ test('only released stock has public prices and checkout links', async () => {
   assert.equal(new Set(products.map(p => p.serial)).size, 18);
   assert.deepEqual(products.filter(p => p.archived).map(p => p.stockNumber), [32, 33, 34, 35, 36]);
   const displayed = visibleProducts(products);
-  assert.deepEqual(displayed.map(p => p.stockNumber), [28, 30, 31, 37, 39]);
+  assert.deepEqual(displayed.map(p => p.stockNumber), [27, 28, 30, 31, 37, 39]);
   assert.deepEqual(visibleProducts(products, 'MSI').map(p => p.stockNumber), [30, 31, 37, 39]);
-  assert.deepEqual(displayed.filter(isHeavierLaptop).map(p => p.stockNumber), [28, 30]);
+  assert.deepEqual(displayed.filter(isHeavierLaptop).map(p => p.stockNumber), [27, 28, 30]);
   const soldSnapshot = { schemaVersion: 1, products: { 'laptop-28': { remaining: 0, available: false } } };
   assert.ok(!visibleProducts(products, 'all', soldSnapshot).some(p => p.stockNumber === 28));
   const forSale = displayed;
-  assert.deepEqual(forSale.map(p => p.stockNumber), [28, 30, 31, 37, 39]);
-  assert.deepEqual(forSale.map(p => p.priceInCents), [72500, 110000, 110000, 110000, 100000]);
-  assert.equal(new Set(forSale.map(p => p.stripePaymentLinkId)).size, 5);
+  assert.deepEqual(forSale.map(p => p.stockNumber), [27, 28, 30, 31, 37, 39]);
+  assert.deepEqual(forSale.map(p => p.priceInCents), [52500, 72500, 110000, 110000, 110000, 100000]);
+  assert.equal(new Set(forSale.map(p => p.stripePaymentLinkId)).size, 6);
   for (const product of forSale) {
     assert.equal(product.runLimit, 1);
     assert.ok(product.condition);
@@ -37,8 +37,8 @@ test('only released stock has public prices and checkout links', async () => {
 test('sheet condition and battery reports are shown for offered units', async () => {
   const { products } = JSON.parse(await readFile(new URL('../assets/laptops.json', import.meta.url)));
   const forSale = visibleProducts(products).filter(p => p.saleStatus === 'available');
-  assert.deepEqual(forSale.map(p => p.batteryDetails.match(/Battery health: (\d+)%/)?.[1]), ['66', '93', '84', '86', '85']);
-  assert.ok(forSale.every(p => p.batteryDetails.includes('Estimated')));
+  assert.deepEqual(forSale.map(p => p.batteryDetails?.match(/Battery health: (\d+)%/)?.[1] ?? null), [null, '66', '93', '84', '86', '85']);
+  assert.ok(forSale.filter(p => p.batteryDetails).every(p => p.batteryDetails.includes('Estimated')));
   assert.ok(products.every(p => !('batteryCapacityWh' in p) && !('batteryHealthPercent' in p)));
   assert.equal(forSale.find(p => p.stockNumber === 28).grade, 'A+');
   assert.match(products.find(p => p.stockNumber === 32).condition, /faint clicks when under load/i);

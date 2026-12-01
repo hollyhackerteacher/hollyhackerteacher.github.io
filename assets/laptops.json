@@ -172,11 +172,15 @@
       "batteryDetails": null,
       "grade": "B",
       "condition": "3-4 keys rubbed off",
-      "saleStatus": "coming-soon",
-      "priceInCents": null,
+      "saleStatus": "available",
+      "priceInCents": 52500,
       "currency": "USD",
       "quantity": 1,
       "runLimit": 1,
+      "stripeProductId": "prod_VbCdSZiER8D2yI",
+      "stripePriceId": "price_1Ua0EPHhS4wvEd3QKeMEoAjs",
+      "stripePaymentLinkId": "plink_1Ua0HbHhS4wvEd3Qy7Lb7wtw",
+      "paymentLink": "https://buy.stripe.com/cNi14ndCi51rc7k4uNdZ60f",
       "photos": [
         "precision-7550-front.png"
       ]

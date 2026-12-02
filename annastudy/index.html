@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="annastudy-sync-api" content="">
 <meta name="theme-color" content="#162823">
 <title>Apothecary Quest</title>
 <style>
@@ -33,11 +34,17 @@ input{width:min(100%,29rem);border:1px solid #778e80;border-radius:.5rem;padding
 .garden-bed:disabled{opacity:1}.garden-bed:not(:disabled):hover{background:#80613d;color:white}
 .garden-bed canvas{width:32px;height:32px;image-rendering:pixelated}.garden-select{font:inherit;border:1px solid #a9b6a7;border-radius:.5rem;padding:.45rem;color:var(--ink);background:#fffdf1}
 @media(max-width:400px){.garden-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.game-title{font-size:1.25rem}.skip-link{position:absolute;top:0;left:1rem;z-index:10;padding:.75rem;background:#fffcf3;color:#1c3028;transform:translateY(-120%)}
+.skip-link:focus{transform:none}button,input,select{min-height:44px}main:focus{outline:none}
+.world-header,.world-footer{color:#fffaeb}.garden-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr))}
+#quest-shortcuts{padding:.5rem 0}.readable-hint{max-width:52ch}
+@media(max-width:400px){.garden-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wrap{width:calc(100% - 1rem)}header .wrap{flex-wrap:wrap}}
 </style>
 </head>
 <body>
-<header><div class="wrap"><div><strong>Apothecary Quest</strong><div class="tag">Anti-infectives unit</div></div><div id="rank" class="status"></div></div></header>
-<main class="wrap" id="main"></main>
+<a class="skip-link" href="#main">Skip to game</a>
+<header><div class="wrap"><div><h1 class="game-title">Apothecary Quest</h1><div class="tag">Anti-infectives unit</div></div><div class="row"><div id="rank" class="status"></div><button id="account" hidden>Sign in</button></div></div></header>
+<main class="wrap" id="main" tabindex="-1"></main>
 <script>
 'use strict';
 const quests = [
@@ -152,6 +159,14 @@ function rank() {
   const level = n === drugs.length ? 4 : Math.min(3, Math.floor(n / 8));
   document.querySelector('#rank').textContent = 'Level ' + (level + 1) + ' · ' + titles[level];
 }
+function questCards() {
+  return quests.map(([title, icon, story], i) => {
+      const group = drugs.filter(d => d.quest === i);
+      return `<article class="card"><h3><span aria-hidden="true">${icon}</span> ${title}</h3><p>${story}</p>
+      <p>${group.length ? group.filter(d=>stage(d.id)===3).length+' / '+group.length+' mastered' : clues.length+' name clues'}</p>
+      <button data-quest="${i}" aria-label="Enter ${title}">Enter quest</button></article>`;
+    }).join('');
+}
 function home() {
   rank();
   const waiting = drugs.filter(due).length;
@@ -166,23 +181,19 @@ function home() {
       <button data-move="ArrowDown" aria-label="Walk down">↓</button><button data-move="ArrowRight" aria-label="Walk right">→</button></div>
       <button class="primary" id="interact" disabled>Enter</button></div></div>
     </section>
+    <details class="quest-list" id="quest-shortcuts"><summary>Choose a quest from a list</summary><div class="grid">${questCards()}</div><button id="mentor-shortcut">Visit the Guild Mentor</button></details>
     <section class="panel"><div class="row spread"><div><h2>Guild progress</h2><p class="muted">${mastered()} of ${drugs.length} drugs mastered · ${waiting} due for review</p></div>
     <div class="row"><button id="garden">🌱 Homestead garden</button><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button></div></div>
     <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
     <p class="muted">Match a name, then recall it in another round. Recall it again at least 24 hours later to earn mastery.</p>
     ${storageOK ? '' : '<p role="status">This browser could not save progress. You can still play in this tab.</p>'}</section>
-    <details class="quest-list"><summary>All quests</summary><div class="grid">${quests.map(([title, icon, story], i) => {
-      const group = drugs.filter(d => d.quest === i);
-      return `<article class="card"><h3><span aria-hidden="true">${icon}</span> ${title}</h3><p>${story}</p>
-      <p>${group.length ? group.filter(d=>stage(d.id)===3).length+' / '+group.length+' mastered' : clues.length+' name clues'}</p>
-      <button data-quest="${i}" aria-label="Enter ${title}">Enter quest</button></article>`;
-    }).join('')}</div></details>
     <footer>Course-packet practice · Progress stays in this browser.</footer>`;
   rank();
   main.querySelectorAll('[data-quest]').forEach(btn => btn.onclick = () => quest(Number(btn.dataset.quest)));
   document.querySelector('#review').onclick = () => start(drugs.filter(due).slice(0,8), 'review', 'Due review');
   document.querySelector('#mixed').onclick = () => start(mix(drugs).slice(0,8), 'facts', 'Mixed challenge');
   document.querySelector('#garden').onclick = openGarden;
+  document.querySelector('#mentor-shortcut').onclick = mentorDesk;
   mountWorld();
 }
 function focusTitle() {
@@ -273,6 +284,7 @@ function advance(id) {
   try { localStorage.setItem(key, JSON.stringify(records)); }
   catch { storageOK = false; }
   rank();
+  scheduleSync();
 }
 function answer(value, clicked) {
   if (selected) return;
@@ -396,7 +408,9 @@ function openGarden() {
   stopWorld();
   main.innerHTML = `<button id="garden-back">← Quest map</button>
     <section class="panel"><h2>Homestead garden</h2>
-    <p>Earn a seed each time you advance a drug’s mastery. Plant it here and watch your garden grow.</p>
+    <p>Earn a seed each time you advance a drug’s mastery. Grow crops for the mentor’s optional game-world orders.</p>
+    <article class="card"><h3>Mentor’s supply order</h3><p class="readable-hint">To pack a fictional supply parcel for the ${quests[3][0]}, grow one Honeybell and one Cloudberry. The order stays here so you can check the recipe anytime.</p>
+    <p id="garden-order"></p></article>
     <p id="seed-count" role="status"></p>
     <label for="seed-choice">Choose a seed</label>
     <select class="garden-select" id="seed-choice">${plants.map((plant,i)=>`<option value="${i}">${plant.name} · ${plant.cost} ${plant.cost===1?'seed':'seeds'}</option>`).join('')}</select>
@@ -407,6 +421,7 @@ function openGarden() {
   const count = document.querySelector('#seed-count');
   const select = document.querySelector('#seed-choice');
   const warning = document.querySelector('#garden-storage');
+  const order = document.querySelector('#garden-order');
   select.value = seedChoice;
   function refresh() {
     const remaining = availableSeeds();
@@ -414,6 +429,9 @@ function openGarden() {
     if (count.textContent!==summary) count.textContent=summary;
     warning.textContent = storageOK ? '' : 'This browser could not save the garden.';
     const now = Date.now();
+    const ready = [0,1].map(type=>beds.some(bed=>bed?.type===type && now-bed.planted>=growthTime));
+    const orderText = ready.every(Boolean) ? '✓ Supply parcel checked off' : 'Honeybell '+(ready[0]?'✓':'0/1')+' · Cloudberry '+(ready[1]?'✓':'0/1');
+    if (order.textContent!==orderText) order.textContent=orderText;
     buttons.forEach((button,i)=>{
       const bed = beds[i];
       const grown = bed && now-bed.planted>=growthTime;
@@ -435,6 +453,7 @@ function openGarden() {
       try { localStorage.setItem(gardenKey,JSON.stringify(beds)); }
       catch { storageOK=false; }
       refresh();
+      scheduleSync();
     };
   });
   document.querySelector('#garden-back').onclick = home;
@@ -442,6 +461,121 @@ function openGarden() {
   const timer = setInterval(refresh,1000);
   stopWorld = () => clearInterval(timer);
   focusTitle();
+}
+const syncEndpoint = document.querySelector('meta[name="annastudy-sync-api"]').content?.replace(/\/$/,'') || '';
+const account = document.querySelector('#account');
+let sessionToken = '';
+let syncTimer, pendingSync = false, syncing = false;
+let syncStatus = '';
+try { sessionToken = sessionStorage.getItem('apothecary-session') || ''; } catch {}
+function setSession(token) {
+  sessionToken = token;
+  try {
+    if (token) sessionStorage.setItem('apothecary-session',token);
+    else sessionStorage.removeItem('apothecary-session');
+  } catch {}
+  account.textContent = token ? 'Sync account' : 'Sign in';
+}
+async function api(path,payload,method='POST') {
+  const headers = {};
+  if (payload) headers['Content-Type']='application/json';
+  if (sessionToken) headers.Authorization='Bearer '+sessionToken;
+  return fetch(syncEndpoint+path,{method,headers,body:payload ? JSON.stringify(payload) : undefined,
+    signal:AbortSignal.timeout(12000)});
+}
+function scheduleSync() {
+  if (!syncEndpoint || !sessionToken) return;
+  pendingSync=true;
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(syncProgress,300);
+}
+async function syncProgress() {
+  if (syncing || !sessionToken) return;
+  syncing=true;
+  pendingSync=false;
+  const sentToken = sessionToken;
+  const sentBeds = [...beds];
+  try {
+    const response = await api('/progress',{records,beds:sentBeds});
+    if (sessionToken!==sentToken) return;
+    if (response.status===401) {
+      setSession('');
+      syncStatus='Your session expired. Sign in again to sync.';
+      return;
+    }
+    if (!response.ok) throw new Error('Sync failed');
+    const cloud = await response.json();
+    if (sessionToken!==sentToken) return;
+    for (const drug of drugs) {
+      const id=drug.id;
+      const incoming=cloud.records[id];
+      const local=records[id];
+      if (incoming && (!local || incoming.stage>local.stage ||
+          (incoming.stage===local.stage && incoming.due>local.due))) records[id]=incoming;
+    }
+    const changed = sentBeds.some((bed,i)=>bed && (bed.type!==cloud.beds[i]?.type || bed.planted!==cloud.beds[i]?.planted));
+    beds = beds.map((bed,i)=>bed!==sentBeds[i] ? bed : cloud.beds[i]);
+    localStorage.setItem(key,JSON.stringify(records));
+    localStorage.setItem(gardenKey,JSON.stringify(beds));
+    syncStatus=changed ? 'Progress synced. The garden kept plots already saved to your account.' : 'Progress synced.';
+    rank();
+  } catch {
+    syncStatus='Sync unavailable. Your game still saves in this browser.';
+  } finally {
+    syncing=false;
+    const status = document.querySelector('#sync-status');
+    if (status) status.textContent=syncStatus;
+    if (pendingSync && sessionToken) scheduleSync();
+  }
+}
+function openAccount() {
+  stopWorld();
+  main.innerHTML = `<button id="account-back">← Quest map</button><section class="panel"><h2>Progress sync</h2>
+    <p id="sync-status" role="status">${esc(syncStatus)}</p>
+    ${sessionToken ? '<div class="row"><button id="sync-now" class="primary">Sync now</button><button id="sign-out">Sign out</button></div>' :
+      '<form class="answers" id="sign-in"><div><label for="username">Username</label><input id="username" autocomplete="username" autocapitalize="none" required></div><div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div><div><button class="primary">Sign in</button></div></form>'}</section>`;
+  document.querySelector('#account-back').onclick=home;
+  if (sessionToken) {
+    document.querySelector('#sync-now').onclick=syncProgress;
+    document.querySelector('#sign-out').onclick=async () => {
+      await api('/login',null,'DELETE').catch(()=>{});
+      setSession('');
+      syncStatus='';
+      openAccount();
+    };
+  } else {
+    const form=document.querySelector('#sign-in');
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const status=document.querySelector('#sync-status');
+      const submit=form.querySelector('button');
+      submit.disabled=true;
+      status.textContent='Signing in…';
+      try {
+        const response=await api('/login',{username:form.querySelector('#username').value,password:form.querySelector('#password').value});
+        const data=await response.json();
+        if (!response.ok) {status.textContent=data.error || 'Sign-in failed.';return;}
+        setSession(data.token);
+        await syncProgress();
+        if (form.isConnected) openAccount();
+      } catch {
+        status.textContent='Could not reach the sync service. Try again later.';
+      } finally {
+        submit.disabled=false;
+      }
+    };
+  }
+  focusTitle();
+}
+if (syncEndpoint) {
+  account.hidden=false;
+  account.onclick=openAccount;
+  setSession(sessionToken);
+  window.addEventListener('online',scheduleSync);
+  document.addEventListener('visibilitychange',()=>{
+    if (document.visibilityState==='visible') scheduleSync();
+  });
+  scheduleSync();
 }
 const districts = [
   {name:'Coppergate Village',sky:'#25403d',grass:'#5b804f',path:'#b39664',roof:'#b56343',ink:'#ffd48e',sites:[0,1,2,3]},

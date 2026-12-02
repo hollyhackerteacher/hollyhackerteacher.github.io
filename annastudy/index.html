@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#162823">
+<title>Apothecary Quest</title>
+<style>
+:root{color-scheme:light;--ink:#1c3028;--muted:#4c6258;--paper:#fffcf3;--gold:#efc977;--green:#21483a}
+*{box-sizing:border-box}body{margin:0;background:#f2ecdd;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+header{color:#fff9e8;background:#162823;border-bottom:4px solid var(--gold)}.wrap{width:min(100% - 2rem,920px);margin:auto}
+header .wrap{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding-block:1rem}
+h1,h2,h3{font-family:Georgia,serif;line-height:1.13;margin:0}h1{font-size:clamp(2rem,7vw,3.6rem)}h2{font-size:clamp(1.6rem,5vw,2.35rem)}h3{font-size:1.35rem}
+button,input{font:inherit}button{cursor:pointer;border:1px solid #a9b6a7;border-radius:.65rem;background:#fffef8;color:var(--ink);padding:.65rem 1rem;min-height:44px}button:hover{background:#edf3e9}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #a7610c;outline-offset:3px}
+button.primary{background:var(--green);color:white;border-color:var(--green);font-weight:650}button.primary:hover{background:#32624f}button:disabled{cursor:default;opacity:.75}
+main{padding-block:1.6rem 3rem}.hero{display:flex;align-items:center;gap:1.4rem;color:#fff9e8;border-radius:1.25rem;padding:clamp(1.25rem,5vw,2.6rem);background:radial-gradient(ellipse at right top,#496a51,transparent 65%),#1d362b;border:1px solid #40614c}.hero p{margin:.7rem 0 0;color:#f2ead6}.crest{display:grid;place-items:center;flex:none;width:clamp(62px,15vw,115px);aspect-ratio:1;border:2px solid #efc977;border-radius:50%;background:#ffffff12;font-size:clamp(2rem,8vw,4.3rem)}
+section,.panel{margin-top:1.35rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:.85rem;margin-top:.85rem}
+.card,.panel{background:var(--paper);border:1px solid #d4c8af;border-radius:1rem;padding:1.15rem}.card{display:flex;flex-direction:column;align-items:flex-start}.card p{color:var(--muted);margin:.55rem 0}.card button{margin-top:auto}.tag{color:#f4d899;font-size:.9rem}.status{font-weight:650;text-align:right}.muted{color:var(--muted)}.row{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem}.spread{justify-content:space-between}
+.answers{display:grid;gap:.6rem;margin:1rem 0}.answers button{text-align:left}.answers .correct{background:#d9edda;border-color:#527a55}.answers .wrong{background:#fae1d9;border-color:#a05b44}
+input{width:min(100%,29rem);border:1px solid #778e80;border-radius:.5rem;padding:.65rem;background:white;color:var(--ink)}form label{display:block;margin-bottom:.45rem}#feedback{font-weight:650}.good{color:#245a3e}.bad{color:#8a3923}progress{width:100%;height:.8rem;accent-color:#437457}summary{cursor:pointer;font-weight:650}details+details{margin-top:.65rem}footer{margin-top:1.2rem;color:var(--muted);font-size:.9rem}
+@media(max-width:450px){.hero{gap:.85rem}.card,.panel{padding:1rem}}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div><strong>Apothecary Quest</strong><div class="tag">Anti-infectives unit</div></div><div id="rank" class="status"></div></div></header>
+<main class="wrap" id="main"></main>
+<script>
+'use strict';
+const quests = [
+  ['Penicillin Gate','🛡️','Sort a shipment for the town pharmacy.'],
+  ['Cephalosporin Crossing','🌉','Match the labels before the courier leaves.'],
+  ['Macrolide Market','🏮','Restock the market’s antibiotic shelf.'],
+  ['Fluoroquinolone Keep','🏰','Check the supply crates at the keep.'],
+  ['Antibiotic Outpost','⚔️','Rebuild the outpost’s medicine inventory.'],
+  ['Fungal Forest','🍄','Find the right labels for the woodland pharmacy.'],
+  ['Apothecary Workshop','⚗️','Organize the skin and antiseptic supplies.'],
+  ['Viral Watchtower','🔭','Check the watchtower’s antiviral inventory.'],
+  ['Supply Shop','🧰','Help the shopkeeper finish the stock check.'],
+  ['Name Clue Library','📚','Decode the prefixes and suffixes on the quick-reference page.']
+];
+const rows = [
+  [0,'Amoxil|Trimox','Amoxicillin','Penicillin antibiotic'],
+  [0,'Augmentin','Amoxicillin / Potassium Clavulanate','Penicillin antibiotic'],
+  [0,'Pen VK','Penicillin V Potassium','Penicillin antibiotic'],
+  [1,'Keflex','Cephalexin','Cephalosporin antibiotic'],
+  [1,'Omnicef','Cefdinir','Cephalosporin antibiotic'],
+  [1,'Rocephin','Ceftriaxone','Cephalosporin antibiotic'],
+  [2,'Ery-Tab|E.E.S.','Erythromycin','Macrolide antibiotic'],
+  [2,'Zithromax|Zithromax Z-Pak','Azithromycin','Macrolide antibiotic'],
+  [3,'Avelox|Vigamox','Moxifloxacin','Fluoroquinolone antibiotic'],
+  [3,'Cipro','Ciprofloxacin','Fluoroquinolone antibiotic'],
+  [3,'Levaquin','Levofloxacin','Fluoroquinolone antibiotic'],
+  [4,'Vibramycin','Doxycycline','Macrolide antibiotic'],
+  [4,'Septra|Bactrim DS','Sulfamethoxazole / Trimethoprim','Sulfonamide antibiotic'],
+  [4,'Macrobid|Macrodantin','Nitrofurantoin','Antibiotic'],
+  [4,'Monurol','Fosfomycin','Antibiotic'],
+  [4,'Cleocin','Clindamycin','Lincosamide antibiotic'],
+  [4,'Flagyl','Metronidazole','Nitroimidazole antibiotic'],
+  [4,'Vancocin','Vancomycin','Glycopeptide antibiotic'],
+  [4,'Zyvox','Linezolid','Oxazolidinone antibiotic'],
+  [4,'Bactroban','Mupirocin','Topical antibiotic'],
+  [5,'Diflucan','Fluconazole','Antifungal'],
+  [5,'Lotrimin','Clotrimazole','Antifungal'],
+  [5,'Nizoral','Ketoconazole','Antifungal'],
+  [5,'Lamisil','Terbinafine','Antifungal'],
+  [5,'Mycostatin','Nystatin','Antifungal'],
+  [6,'Claravis|Accutane|Amnesteem|Myorisan|Sotret','Isotretinoin','Retinoid'],
+  [6,'Retin-A','Tretinoin','Retinoid'],
+  [6,'Benzac AC|Acne-Clear|Benzac AC Wash|Benzac W','Benzoyl Peroxide','Topical acne agent'],
+  [6,'Hibiclens','Chlorhexidine','Antiseptic'],
+  [6,'Aldara','Imiquimod','Immune response modifier'],
+  [7,'Tamiflu','Oseltamivir','Antiviral'],
+  [7,'Valtrex','Valacyclovir','Antiviral'],
+  [7,'Zovirax','Acyclovir','Antiviral'],
+  [8,'Nix','Permethrin','Lice treatment'],
+  [8,'Debrox','Carbamide Peroxide','Earwax removal'],
+  [8,'Cortizone-10','Hydrocortisone','Corticosteroid']
+];
+const forms = [
+  'Capsule, tablet, chewable, liquid','Tablet, chewable, liquid','Tablet, liquid','Capsule, tablet, liquid',
+  'Capsule, liquid','IM/IV','Tablet, cream, gel, ophthalmic','Capsule, tablet, liquid, injection',
+  'Tablet','Tablet, capsule, liquid, injection','Tablet, liquid, injection','Capsule, liquid, IV',
+  'Tablet, liquid','Capsule (ER)','Oral powder packet for solution',
+  'Capsule, gel, vaginal cream, suppository, injection, liquid','Capsule, tablet, cream, gel, injection',
+  'Powder for injection, premixed IV solution','Tablet, oral suspension, IV infusion','Cream, ointment',
+  'Tablet, liquid, injection','Cream, solution, lotion','Shampoo, cream, tablet','Tablet, cream, spray',
+  'Suspension, cream, ointment, powder','Capsule','Cream, gel','Cream, foam, gel','Liquid cleanser, surgical scrub',
+  'Cream','Capsule, powder','Tablet','Capsule, tablet, liquid, ointment, cream, injection',
+  'Shampoo','Ear drops','Cream'
+];
+const schedules = {21:'OTC',24:'OTC / Legend',27:'OTC',28:'OTC',33:'OTC',34:'OTC',35:'OTC / Legend'};
+const notes = {
+  0:'Common pediatric antibiotic',1:'Take with food',2:'Oral only',4:'May cause red stools with iron',
+  5:'Treats pneumonia, meningitis, gonorrhea',7:'Z-Pak: pack dosing',8:'Can cause QT prolongation',
+  9:'Tendon rupture; avoid Ca/iron/antacids',10:'May cause tendon rupture',
+  11:'Photosensitivity; avoid dairy/iron; children <8',12:'Common UTI treatment',13:'Turns urine brown',
+  14:'Single-dose UTI treatment',15:'C. diff risk',16:'No alcohol 48–72 hrs',17:'MRSA IV, C. diff PO',
+  18:'VRE/MRSA; serotonin syndrome',22:'Oral use restricted due to hepatotoxicity',25:'REMS; teratogenic',
+  26:'Must use sunscreen (photosensitivity risk)',28:'Surgical scrub',
+  30:'Works best if started within 48 hours of flu symptoms starting.',35:'0.5–1% OTC, higher % prescription'
+};
+const clues = [
+  ['-cillin','Penicillin antibiotic','Amoxicillin, ampicillin'],
+  ['cef-, ceph-','Cephalosporin antibiotic','Cephalexin, ceftriaxone'],
+  ['-cycline','Macrolide antibiotic','Doxycycline, minocycline'],
+  ['-oxacin','Quinolone antibiotic','Ciprofloxacin, levofloxacin'],
+  ['-vir','Antiviral','Acyclovir, oseltamivir'],
+  ['-azole','Antifungal','Fluconazole, ketoconazole']
+];
+const drugs = rows.map(([quest, names, generic, category], id) => ({
+  quest, brands:names.split('|'), generic, category, id, form:forms[id], schedule:schedules[id] || 'Legend', note:notes[id]
+}));
+const key = 'apothecary-quest-v1';
+let records = {};
+let storageOK = true;
+try { records = JSON.parse(localStorage.getItem(key)) || {}; }
+catch { storageOK = false; }
+if (typeof records !== 'object' || Array.isArray(records)) records = {};
+const main = document.querySelector('#main');
+let queue, current, selected, mode, misses, right, planned, attempts, round;
+const day = 86400000;
+const stage = id => records[id]?.stage || 0;
+const mastered = () => drugs.filter(drug => stage(drug.id) === 3).length;
+const due = drug => stage(drug.id) > 0 && records[drug.id].due <= Date.now();
+const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const normalize = value => value.toLowerCase().replace(/[^a-z0-9]/g,'');
+const mix = values => {
+  const result = [...values];
+  for (let i=result.length-1; i>0; i--) {
+    const j=Math.floor(Math.random()*(i+1));
+    [result[i], result[j]]=[result[j], result[i]];
+  }
+  return result;
+};
+function rank() {
+  const n = mastered();
+  const titles = ['Apprentice','Dispensary Scout','Label Keeper','Guild Technician','Master Apothecary'];
+  const level = n === drugs.length ? 4 : Math.min(3, Math.floor(n / 8));
+  document.querySelector('#rank').textContent = 'Level ' + (level + 1) + ' · ' + titles[level];
+  const avatar = document.querySelector('#avatar');
+  if (avatar) avatar.textContent = ['⚗️','🧭','📚','🛡️','🏅'][level];
+}
+function home() {
+  rank();
+  const waiting = drugs.filter(due).length;
+  main.innerHTML = `
+    <div class="hero"><div class="crest" id="avatar" aria-hidden="true">⚗️</div><div><h1>Apothecary Quest</h1>
+    <p>Learn the labels, finish the quests, and work your way up the apothecary guild.</p></div></div>
+    <section class="panel"><div class="row spread"><div><h2>Guild progress</h2><p class="muted">${mastered()} of ${drugs.length} drugs mastered · ${waiting} due for review</p></div>
+    <div class="row"><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button></div></div>
+    <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
+    <p class="muted">Match a name, then recall it in another round. Recall it again at least 24 hours later to earn mastery.</p>
+    ${storageOK ? '' : '<p role="status">This browser could not save progress. You can still play in this tab.</p>'}</section>
+    <section><h2>Quest map</h2><div class="grid">${quests.map(([title, icon, story], i) => {
+      const group = drugs.filter(d => d.quest === i);
+      return `<article class="card"><h3><span aria-hidden="true">${icon}</span> ${title}</h3><p>${story}</p>
+      <p>${group.length ? group.filter(d=>stage(d.id)===3).length+' / '+group.length+' mastered' : clues.length+' name clues'}</p>
+      <button data-quest="${i}" aria-label="Enter ${title}">Enter quest</button></article>`;
+    }).join('')}</div></section>
+    <footer>Course-packet practice · Progress stays in this browser.</footer>`;
+  rank();
+  main.querySelectorAll('[data-quest]').forEach(btn => btn.onclick = () => quest(Number(btn.dataset.quest)));
+  document.querySelector('#review').onclick = () => start(drugs.filter(due).slice(0,8), 'review', 'Due review');
+  document.querySelector('#mixed').onclick = () => start(mix(drugs).slice(0,8), 'facts', 'Mixed challenge');
+}
+function focusTitle() {
+  const title = main.querySelector('h2');
+  title.tabIndex = -1;
+  title.focus();
+}
+function quest(i) {
+  const [title, icon, story] = quests[i];
+  const group = drugs.filter(d => d.quest === i);
+  const nameClues = !group.length;
+  main.innerHTML = `<button id="back">← Quest map</button><div class="hero panel"><div class="crest" aria-hidden="true">${icon}</div><div><h2>${title}</h2><p>${story}</p></div></div>
+    <section class="panel"><h3>Study the shelf</h3><p class="muted">Open a label to study it before the challenge.</p>
+    ${nameClues ? clues.map(([stem, cls, examples]) => `<details><summary>${stem}</summary><p>${cls} · ${examples}</p></details>`).join('') :
+    group.map(d => `<details><summary>${esc(d.brands[0])}</summary><p><strong>${esc(d.generic)}</strong><br>${esc(d.category)} · ${esc(d.schedule)}<br>${esc(d.form)}</p>
+    ${d.brands.length > 1 ? '<p>Also listed as '+esc(d.brands.slice(1).join(', '))+'</p>' : ''}
+    ${d.id === 7 ? '<p>Z-Pak study-table forms: tablet, powder.</p>' : ''}
+    ${d.note ? '<p>Packet note: '+esc(d.note)+'</p>' : ''}</details>`).join('')}
+    </section><div class="row panel"><button class="primary" id="play">${nameClues ? 'Start clue challenge' : 'Start name challenge'}</button>
+    ${nameClues ? '' : '<button id="facts">Practice packet facts</button>'}</div>`;
+  document.querySelector('#back').onclick = home;
+  document.querySelector('#play').onclick = () => start(nameClues ? clues : group, nameClues ? 'clues' : 'names', title, i);
+  if (!nameClues) document.querySelector('#facts').onclick = () => start(group, 'facts', title, i);
+  focusTitle();
+}
+function makeQuestion(drug, index) {
+  if (mode === 'clues') {
+    const [stem, cls, examples] = drug;
+    return {prompt:'What class does the packet link to '+stem+'?', correct:[cls], pool:clues.map(c=>c[1]), explanation:examples};
+  }
+  const {brands, generic, category, form, schedule, note} = drug;
+  const brand = brands[Math.floor(Math.random() * brands.length)];
+  if (mode === 'facts') {
+    const fact = (index + round.factOffset) % 4;
+    if (fact === 1) return {prompt:'Which set of dosage forms does the packet list for '+generic+'?', correct:[form], pool:forms};
+    if (fact === 2) return {prompt:'How does the packet label '+generic+' in the Schedule column?', correct:[schedule],pool:['OTC','Legend','OTC / Legend']};
+    if (fact === 3 && note) return {prompt:'Which note goes with '+generic+' in the packet?',correct:[note],pool:Object.values(notes)};
+    return {prompt:'What class does the packet list for '+generic+'?',correct:[category],pool:drugs.map(d=>d.category)};
+  }
+  if (stage(drug.id) && index % 2 === 1) {
+    return {prompt:'Type a listed brand name for '+generic+'.',correct:brands, typed:true};
+  }
+  return {prompt:(stage(drug.id) ? 'Type' : 'Choose')+' the generic name for '+brand+'.',correct:[generic],typed:!!stage(drug.id),pool:drugs.map(d=>d.generic)};
+}
+function start(group, kind, title, questIndex) {
+  mode = kind;
+  round = {title, questIndex, factOffset:Math.floor(Math.random()*4)};
+  attempts = new Map();
+  queue = mix(group).map((drug,index) => ({drug, ...makeQuestion(drug,index)}));
+  planned = queue.length;
+  right = 0;
+  misses = 0;
+  next();
+}
+function next() {
+  current = queue.shift();
+  selected = false;
+  if (!current) return finish();
+  const {prompt, typed, correct, pool} = current;
+  const distractors = typed ? [] : mix([...new Set(pool)].filter(value => !correct.includes(value))).slice(0,3);
+  const options = typed ? [] : mix([correct[0],...distractors]);
+  main.innerHTML = `<button id="back">← Leave round</button><section class="panel"><p class="muted">${esc(round.title)} · ${queue.length+1} left</p>
+    <h2>${esc(prompt)}</h2>${typed ? '<form id="answer" class="answers"><label for="recall">Your answer</label><input id="recall" autocomplete="off" autocapitalize="off" spellcheck="false" required><div class="row"><button class="primary">Check</button><button type="button" id="skip">Show answer</button></div></form>' :
+    '<div class="answers">'+options.map((value,i)=>`<button data-answer="${i}">${esc(value)}</button>`).join('')+'</div>'}
+    <p id="feedback" role="status"></p><button class="primary" id="next" hidden>${queue.length ? 'Next question' : 'See results'}</button></section>`;
+  document.querySelector('#back').onclick = () => round.questIndex === undefined ? home() : quest(round.questIndex);
+  document.querySelector('#next').onclick = next;
+  if (typed) {
+    document.querySelector('#answer').onsubmit = event => {
+      event.preventDefault();
+      answer(document.querySelector('#recall').value);
+    };
+    document.querySelector('#skip').onclick = () => answer('');
+  } else main.querySelectorAll('[data-answer]').forEach(btn => btn.onclick = () => answer(options[Number(btn.dataset.answer)], btn));
+  focusTitle();
+}
+function advance(id) {
+  const now = Date.now();
+  const existing = records[id];
+  if (!existing?.stage) records[id] = {stage:1,due:now};
+  else if (existing.due <= now) {
+    const step = Math.min(3,existing.stage+1);
+    records[id] = {stage:step,due:now+(step===2 ? day : 3*day)};
+  }
+  try { localStorage.setItem(key, JSON.stringify(records)); }
+  catch { storageOK = false; }
+  rank();
+}
+function answer(value, clicked) {
+  if (selected) return;
+  selected = true;
+  const good = current.correct.some(x => normalize(x) === normalize(value));
+  const count = attempts.get(current) || 0;
+  attempts.set(current,count+1);
+  if (!count) {
+    if (good) {
+      right++;
+      if (mode === 'names' || mode === 'review') advance(current.drug.id);
+    } else {
+      misses++;
+      queue.splice(Math.min(3,queue.length),0,current);
+    }
+  }
+  main.querySelectorAll('.answers button, .answers input').forEach(element => {
+    element.disabled = true;
+    if (element.hasAttribute('data-answer') && current.correct.includes(element.textContent)) element.classList.add('correct');
+  });
+  if (clicked && !good) clicked.classList.add('wrong');
+  const feedback = document.querySelector('#feedback');
+  feedback.className = good ? 'good' : 'bad';
+  feedback.textContent = (good ? 'Correct. ' : 'Answer: ') + current.correct.join(' / ') +
+    (current.explanation ? ' · '+current.explanation : '') + (!good && !count ? ' · This card will come back once.' : '');
+  const nextButton = document.querySelector('#next');
+  nextButton.hidden = false;
+  nextButton.focus();
+}
+function finish() {
+  main.innerHTML = `<section class="panel"><h2>Round complete</h2><p><strong>${right} / ${planned}</strong> correct on the first try.</p>
+  <p class="muted">${misses ? misses+' missed '+(misses===1?'card came':'cards came')+' back for another try.' : 'Every card cleared on the first try.'} ${mastered()} of ${drugs.length} drugs mastered.</p>
+  <div class="row"><button class="primary" id="map">Return to quest map</button>
+  ${round.questIndex === undefined ? '' : '<button id="shelf">Return to quest</button>'}</div></section>`;
+  document.querySelector('#map').onclick = home;
+  const shelf = document.querySelector('#shelf');
+  if (shelf) shelf.onclick = () => quest(round.questIndex);
+  focusTitle();
+}
+home();
+</script>
+</body>
+</html>

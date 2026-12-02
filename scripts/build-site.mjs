@@ -16,7 +16,7 @@ await rm(outputPath, { recursive: true, force: true });
 // Publish only website files. Credentials, tooling, tests and Git history never
 // enter the Pages artifact. Each Actions run starts with a clean checkout.
 await mkdir(output, { recursive: true });
-for (const path of ['index.html', 'styles.css', 'script.js', 'shop.mjs', 'CNAME', 'shop', 'assets']) {
+for (const path of ['index.html', 'styles.css', 'script.js', 'shop.mjs', 'CNAME', 'shop', 'assets', 'annastudy']) {
   await cp(new URL(path, root), new URL(path, output), {
     recursive: true,
     filter: source => !source.split(/[\\/]/).some(part => part.startsWith('.')) &&

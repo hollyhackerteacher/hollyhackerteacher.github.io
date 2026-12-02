@@ -39,6 +39,9 @@ input{width:min(100%,29rem);border:1px solid #778e80;border-radius:.5rem;padding
 .world-header,.world-footer{color:#fffaeb}.garden-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr))}
 #quest-shortcuts{padding:.5rem 0}.readable-hint{max-width:52ch}
 @media(max-width:400px){.garden-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wrap{width:calc(100% - 1rem)}header .wrap{flex-wrap:wrap}}
+.panel.hero{background:radial-gradient(ellipse at right top,#496a51,transparent 65%),#1d362b}
+.hero>div:last-child{min-width:0;overflow-wrap:anywhere}.hero :is(h2,p){text-shadow:0 1px 2px #13251c}
+.garden-orders{display:grid;gap:.55rem;margin:1rem 0}.garden-orders details{padding:.65rem .8rem;background:#f3e5d1;border-radius:.65rem}.garden-orders details+details{margin:0}.garden-orders h3{margin-bottom:.3rem}
 </style>
 </head>
 <body>
@@ -182,7 +185,7 @@ function home() {
       <button class="primary" id="interact" disabled>Enter</button></div></div>
     </section>
     <details class="quest-list" id="quest-shortcuts"><summary>Choose a quest from a list</summary><div class="grid">${questCards()}</div><button id="mentor-shortcut">Visit the Guild Mentor</button></details>
-    <section class="panel"><div class="row spread"><div><h2>Guild progress</h2><p class="muted">${mastered()} of ${drugs.length} drugs mastered · ${waiting} due for review</p></div>
+    <section class="panel"><div class="row spread"><div><h2>Guild progress</h2><p class="muted">${mastered()} of ${drugs.length} drugs mastered · ${waiting} due for review</p><p>${earnedSeeds()} total seeds earned · ${availableSeeds()} available</p></div>
     <div class="row"><button id="garden">🌱 Homestead garden</button><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button></div></div>
     <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
     <p class="muted">Match a name, then recall it in another round. Recall it again at least 24 hours later to earn mastery.</p>
@@ -317,7 +320,8 @@ function answer(value, clicked) {
 function finish() {
   main.innerHTML = `<section class="panel"><h2>Round complete</h2>${mentorNote(right===planned ? 'Order checked off. Nicely done, apprentice!' : 'I checked your order. Review the labels you missed and bring it back when you’re ready.')}<p><strong>${right} / ${planned}</strong> correct on the first try.</p>
   <p class="muted">${misses ? misses+' missed '+(misses===1?'card came':'cards came')+' back for another try.' : 'Every card cleared on the first try.'} ${mastered()} of ${drugs.length} drugs mastered.</p>
-  ${earnedSeeds() > round.startingSeeds ? `<p>🌱 Seeds earned <strong>${earnedSeeds()-round.startingSeeds}</strong></p>` : ''}
+  ${earnedSeeds() > round.startingSeeds ? `<p>🌱 Seeds earned this round <strong>${earnedSeeds()-round.startingSeeds}</strong></p>` : ''}
+  <p>${earnedSeeds()} total seeds earned · ${availableSeeds()} available</p>
   <div class="row"><button class="primary" id="map">Return to quest map</button>
   ${round.questIndex === undefined ? '' : '<button id="shelf">Return to quest</button>'}</div></section>`;
   document.querySelector('#map').onclick = home;
@@ -404,34 +408,58 @@ function drawPlant(rect,x,y,bed,now) {
   rect(x-3,y-15,7,11,color);
   rect(x-1,y-11,3,3,'#fff1a3');
 }
+const recipes = [
+  ['Gatekeeper’s parcel',0,1],['Courier’s bundle',0,2],['Market lantern',1,2],
+  ['Keep supply parcel',0,1],['Outpost satchel',0,2],['Woodland tea basket',1,2],
+  ['Workshop dye kit',0,1],['Watchtower lantern',0,2],['Shopkeeper’s posy',1,2]
+];
+function gardenOrders() {
+  return recipes.map(([name,first,second],id)=>{
+    const group=drugs.filter(drug=>drug.quest===id);
+    const seeds=group.reduce((sum,drug)=>sum+stage(drug.id),0);
+    return {id,name,crops:[first,second],seeds,needs:group.filter(drug=>stage(drug.id)<3).length/group.length};
+  }).sort((a,b)=>b.needs-a.needs || a.seeds-b.seeds || a.id-b.id);
+}
 function openGarden() {
   stopWorld();
+  const orders = gardenOrders();
   main.innerHTML = `<button id="garden-back">← Quest map</button>
     <section class="panel"><h2>Homestead garden</h2>
     <p>Earn a seed each time you advance a drug’s mastery. Grow crops for the mentor’s optional game-world orders.</p>
-    <article class="card"><h3>Mentor’s supply order</h3><p class="readable-hint">To pack a fictional supply parcel for the ${quests[3][0]}, grow one Honeybell and one Cloudberry. The order stays here so you can check the recipe anytime.</p>
-    <p id="garden-order"></p></article>
     <p id="seed-count" role="status"></p>
     <label for="seed-choice">Choose a seed</label>
     <select class="garden-select" id="seed-choice">${plants.map((plant,i)=>`<option value="${i}">${plant.name} · ${plant.cost} ${plant.cost===1?'seed':'seeds'}</option>`).join('')}</select>
     <div class="garden-grid">${beds.map((_,i)=>`<button class="garden-bed" data-bed="${i}"><canvas width="24" height="24" aria-hidden="true"></canvas><span></span></button>`).join('')}</div>
     <p class="muted">Plants bloom after about 90 seconds, even while you’re away.</p>
+    <section class="garden-orders"><h3>Mentor’s recipes</h3>
+    <p class="readable-hint">These optional game recipes start with seeds earned in a specific quest. Any matching blooms in your garden count, and the recipe stays visible while you work.</p>
+    ${orders.map((order,i)=>`<details ${i===0?'open':''}><summary>${order.name}${i===0 && order.needs?' · Recommended practice':''}</summary>
+      <p>Earn 2 seeds in ${quests[order.id][0]}, then grow one ${plants[order.crops[0]].name} and one ${plants[order.crops[1]].name}.</p>
+      <p id="recipe-${order.id}"></p>
+      <button data-practice-area="${order.id}">Practice ${quests[order.id][0]}</button>
+    </details>`).join('')}</section>
     <p id="garden-storage" class="muted"></p></section>`;
   const buttons = [...main.querySelectorAll('[data-bed]')];
   const count = document.querySelector('#seed-count');
   const select = document.querySelector('#seed-choice');
   const warning = document.querySelector('#garden-storage');
-  const order = document.querySelector('#garden-order');
+  main.querySelectorAll('[data-practice-area]').forEach(button=>{
+    button.onclick=()=>quest(Number(button.dataset.practiceArea));
+  });
   select.value = seedChoice;
   function refresh() {
     const remaining = availableSeeds();
-    const summary = remaining + (remaining===1?' seed available':' seeds available');
+    const summary = earnedSeeds()+' total seeds earned · '+remaining+' available';
     if (count.textContent!==summary) count.textContent=summary;
     warning.textContent = storageOK ? '' : 'This browser could not save the garden.';
     const now = Date.now();
-    const ready = [0,1].map(type=>beds.some(bed=>bed?.type===type && now-bed.planted>=growthTime));
-    const orderText = ready.every(Boolean) ? '✓ Supply parcel checked off' : 'Honeybell '+(ready[0]?'✓':'0/1')+' · Cloudberry '+(ready[1]?'✓':'0/1');
-    if (order.textContent!==orderText) order.textContent=orderText;
+    const blooms = plants.map((_,type)=>beds.some(bed=>bed?.type===type && now-bed.planted>=growthTime));
+    for (const {id,seeds,crops} of orders) {
+      const status = document.querySelector('#recipe-'+id);
+      const progress = seeds>=2 && crops.every(type=>blooms[type]) ? 'Recipe complete' :
+        Math.min(2,seeds)+'/2 quest seeds · '+crops.map(type=>plants[type].name+' '+(blooms[type]?'1/1':'0/1')).join(' · ');
+      if (status.textContent!==progress) status.textContent=progress;
+    }
     buttons.forEach((button,i)=>{
       const bed = beds[i];
       const grown = bed && now-bed.planted>=growthTime;

@@ -26,7 +26,7 @@ input{width:min(100%,29rem);border:1px solid #778e80;border-radius:.5rem;padding
 #world{display:block;width:100%;height:auto;aspect-ratio:480/262;background:#426548;image-rendering:pixelated;cursor:crosshair}
 .dpad{display:flex;gap:.25rem;flex-wrap:wrap}.dpad button{touch-action:none;min-width:44px;padding:.35rem}
 .world-footer .primary{background:#f2cb82;color:#182c29;border-color:#f2cb82}.world-footer .primary:hover{background:#ffe3ac}
-.quest-list{margin-top:1.3rem}.quest-list summary{padding:.7rem 0}
+.mentor{display:flex;align-items:center;gap:.8rem;padding:.75rem;margin:.9rem 0;background:#f3e5d1;color:#342c32;border-radius:.65rem}.mentor canvas{width:48px;height:56px;image-rendering:pixelated;flex:none}.mentor p{margin:0}.quest-list{margin-top:1.3rem}.quest-list summary{padding:.7rem 0}
 @media(max-width:560px){.world-footer{grid-template-columns:1fr}.world-header,.world-footer{padding:.65rem}.world-header .row{gap:.35rem}.world-header button{padding:.35rem .6rem}}
 </style>
 </head>
@@ -190,7 +190,7 @@ function quest(i) {
   const group = drugs.filter(d => d.quest === i);
   const nameClues = !group.length;
   main.innerHTML = `<button id="back">← Quest map</button><div class="hero panel"><div class="crest" aria-hidden="true">${icon}</div><div><h2>${title}</h2><p>${story}</p></div></div>
-    <section class="panel"><h3>Study the shelf</h3><p class="muted">Open a label to study it before the challenge.</p>
+    <section class="panel">${mentorNote(nameClues ? 'Decode the name clues, then bring your answers back to me.' : story+' Review the labels, then I’ll check your work.') }<h3>Study the shelf</h3><p class="muted">Open a label to study it before the challenge.</p>
     ${nameClues ? clues.map(([stem, cls, examples]) => `<details><summary>${stem}</summary><p>${cls} · ${examples}</p></details>`).join('') :
     group.map(d => `<details><summary>${esc(d.brands[0])}</summary><p><strong>${esc(d.generic)}</strong><br>${esc(d.category)} · ${esc(d.schedule)}<br>${esc(d.form)}</p>
     ${d.brands.length > 1 ? '<p>Also listed as '+esc(d.brands.slice(1).join(', '))+'</p>' : ''}
@@ -201,6 +201,7 @@ function quest(i) {
   document.querySelector('#back').onclick = home;
   document.querySelector('#play').onclick = () => start(nameClues ? clues : group, nameClues ? 'clues' : 'names', title, i);
   if (!nameClues) document.querySelector('#facts').onclick = () => start(group, 'facts', title, i);
+  paintMentor();
   focusTitle();
 }
 function makeQuestion(drug, index) {
@@ -296,13 +297,57 @@ function answer(value, clicked) {
   nextButton.focus();
 }
 function finish() {
-  main.innerHTML = `<section class="panel"><h2>Round complete</h2><p><strong>${right} / ${planned}</strong> correct on the first try.</p>
+  main.innerHTML = `<section class="panel"><h2>Round complete</h2>${mentorNote(right===planned ? 'Order checked off. Nicely done, apprentice!' : 'I checked your order. Review the labels you missed and bring it back when you’re ready.')}<p><strong>${right} / ${planned}</strong> correct on the first try.</p>
   <p class="muted">${misses ? misses+' missed '+(misses===1?'card came':'cards came')+' back for another try.' : 'Every card cleared on the first try.'} ${mastered()} of ${drugs.length} drugs mastered.</p>
   <div class="row"><button class="primary" id="map">Return to quest map</button>
   ${round.questIndex === undefined ? '' : '<button id="shelf">Return to quest</button>'}</div></section>`;
   document.querySelector('#map').onclick = home;
   const shelf = document.querySelector('#shelf');
   if (shelf) shelf.onclick = () => quest(round.questIndex);
+  paintMentor();
+  focusTitle();
+}
+function mentorNote(message) {
+  return `<aside class="mentor"><canvas width="24" height="28" aria-hidden="true"></canvas><p><strong>Guild Mentor</strong><br>${esc(message)}</p></aside>`;
+}
+function drawMentor(rect,x,y) {
+  rect(x-7,y-22,14,17,'#ad8556');
+  rect(x-6,y-23,12,4,'#e6c48d');
+  rect(x-5,y-19,10,10,'#e9ad88');
+  rect(x-7,y-20,3,13,'#d7ae7b');
+  rect(x+5,y-20,2,14,'#e3bd89');
+  rect(x-3,y-16,2,2,'#49393a');
+  rect(x+2,y-16,2,2,'#49393a');
+  rect(x-2,y-12,4,1,'#a56760');
+  rect(x-7,y-9,14,10,'#913f52');
+  rect(x-4,y-8,8,9,'#b66062');
+  rect(x+4,y-5,6,6,'#f2d399');
+  rect(x+5,y-4,4,1,'#b6986e');
+  rect(x-5,y+1,4,3,'#4c3b45');
+  rect(x+1,y+1,4,3,'#4c3b45');
+}
+function paintMentor() {
+  const ctx = main.querySelector('.mentor canvas')?.getContext('2d');
+  if (!ctx) return;
+  drawMentor((x,y,w,h,color)=>{
+    ctx.fillStyle=color;
+    ctx.fillRect(x,y,w,h);
+  },11,24);
+}
+function mentorDesk() {
+  stopWorld();
+  const next = drugs.find(due);
+  const suggested = drugs.find(d=>stage(d.id)===0);
+  main.innerHTML = `<section class="panel"><h2>Guild Mentor’s desk</h2>
+    ${mentorNote(next ? 'There are labels waiting in your review tray. Let’s see what you remember.' : suggested ? 'I have a new order for you. Check the labels at '+quests[suggested.quest][0]+'.' : 'All the new labels have been delivered. You can take a mixed order while you wait for review.')}
+    <div class="row"><button class="primary" id="mentor-order">Accept order</button><button id="mentor-back">Return to village</button></div></section>`;
+  document.querySelector('#mentor-order').onclick = () => {
+    if (next) start(drugs.filter(due).slice(0,8),'review','Mentor’s review order');
+    else if (suggested) quest(suggested.quest);
+    else start(mix(drugs).slice(0,8),'facts','Mentor’s mixed order');
+  };
+  document.querySelector('#mentor-back').onclick = home;
+  paintMentor();
   focusTitle();
 }
 const districts = [
@@ -342,6 +387,7 @@ function mountWorld() {
   function setup() {
     zone = districts[districtIndex];
     sites = zone.sites.map((id,i) => ({id,x:coords[i][0],y:coords[i][1],name:quests[id][0]}));
+    if (districtIndex === 0) sites.push({mentor:true,x:240,y:97,name:'Guild Mentor'});
     if (districtIndex > 0) sites.push({delta:-1,x:32,y:139,name:'← '+districts[districtIndex-1].name});
     if (districtIndex < districts.length-1) sites.push({delta:1,x:448,y:139,name:districts[districtIndex+1].name+' →'});
     title.textContent = zone.name;
@@ -361,7 +407,8 @@ function mountWorld() {
     setup();
   }
   function enter(site) {
-    if (site.id === undefined) travel(site.delta);
+    if (site.mentor) mentorDesk();
+    else if (site.id === undefined) travel(site.delta);
     else quest(site.id);
   }
   function tree(x,y,index,t) {
@@ -460,7 +507,13 @@ function mountWorld() {
     const trees = [[21,31],[50,45],[202,39],[235,46],[266,33],[431,44],[462,37],[37,203],[65,221],[204,210],[275,217],[425,204],[453,213]];
     const objects = [
       ...trees.map(([x,y],i)=>({y:y+14,draw:()=>tree(x,y,i,t)})),
-      ...sites.map((site,i)=>({y:site.y,draw:()=>site.id===undefined ? portal(site,t) : building(site,i,t)})),
+      ...sites.map((site,i)=>({y:site.y,draw:()=>{
+        if (site.mentor) {
+          drawMentor(rect,site.x,site.y);
+          label(site.x,site.y+17,site.name,zone.ink);
+        } else if (site.id===undefined) portal(site,t);
+        else building(site,i,t);
+      }})),
       {y:player.y,draw:()=>sprite()}
     ];
     objects.sort((a,b)=>a.y-b.y).forEach(({draw})=>draw());
@@ -498,7 +551,7 @@ function mountWorld() {
       target = null;
       if (destination) {
         enter(destination);
-        if (destination.id !== undefined) return;
+        if (destination.mentor || destination.id !== undefined) return;
       }
     }
     action = sites.find(site=>Math.hypot(player.x-site.x,player.y-site.y)<25);
@@ -518,7 +571,7 @@ function mountWorld() {
       event.preventDefault();
       target=null;
       keys.add(key);
-    } else if (key==='Enter' && event.target===canvas && action) {
+    } else if (key==='Enter' && (event.target===canvas || event.target===document.body) && action) {
       event.preventDefault();
       enter(action);
     }

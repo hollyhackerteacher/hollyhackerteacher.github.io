@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="annastudy-sync-api" content="">
+<meta name="annastudy-sync-api" content="https://annastudy-api.fireboltservices.com">
 <meta name="theme-color" content="#162823">
 <title>Apothecary Quest</title>
 <style>
@@ -190,7 +190,7 @@ function home() {
     <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
     <p class="muted">Match a name, then recall it in another round. Recall it again at least 24 hours later to earn mastery.</p>
     ${storageOK ? '' : '<p role="status">This browser could not save progress. You can still play in this tab.</p>'}</section>
-    <footer>Course-packet practice · Progress stays in this browser.</footer>`;
+    <footer>Course-packet practice · Sign in to sync progress across devices.</footer>`;
   rank();
   main.querySelectorAll('[data-quest]').forEach(btn => btn.onclick = () => quest(Number(btn.dataset.quest)));
   document.querySelector('#review').onclick = () => start(drugs.filter(due).slice(0,8), 'review', 'Due review');

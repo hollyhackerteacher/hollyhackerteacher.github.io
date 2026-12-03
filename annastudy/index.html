@@ -460,7 +460,7 @@ function bossReport() {
   main.querySelectorAll('[data-report-quest]').forEach(button=>button.onclick=()=>quest(Number(button.dataset.reportQuest)));
   document.querySelector('#boss-map').onclick=home;
   document.querySelector('#boss-retake').onclick=bossDesk;
-  document.querySelector('#boss-sync').onclick=()=>sessionToken ? syncProgress() : openAccount();
+  document.querySelector('#boss-sync').onclick=()=>sessionToken || browserKey ? syncProgress() : openAccount();
   updateBossSyncStatus();
   paintMentor();
   focusTitle();
@@ -472,10 +472,10 @@ function updateBossSyncStatus() {
   const queued=pendingUsage.some(event=>event.id===round.id);
   if (!round.id || !storageOK) status.textContent='This browser could not confirm saving your score.';
   else if (!queued) status.textContent='Your boss score has synced to the Parent Portal.';
-  else if (!sessionToken) status.textContent='Score saved on this device. Sign in here to share it with the Parent Portal.';
+  else if (!sessionToken && !browserKey) status.textContent='Score saved on this device. Sign in here to share it with the Parent Portal.';
   else status.textContent=syncStatus.includes('queued') || syncStatus.includes('unavailable') ? syncStatus : 'Your boss score is waiting to sync.';
   button.hidden=!queued;
-  button.textContent=sessionToken ? 'Sync boss score' : 'Sign in to share this score';
+  button.textContent=sessionToken || browserKey ? 'Sync boss score' : 'Sign in to share this score';
 }
 function mentorNote(message, speaker = 'Sarah · Guild Mentor') {
   return `<aside class="mentor"><canvas width="24" height="28" aria-hidden="true"></canvas><p><strong>${esc(speaker)}</strong><br>${esc(message)}</p></aside>`;
@@ -642,6 +642,14 @@ const syncEndpoint = document.querySelector('meta[name="annastudy-sync-api"]').c
 const account = document.querySelector('#account');
 const logout = document.querySelector('#logout');
 let sessionToken = '';
+const browserKeyStorage='apothecary-browser-key-v1';
+let browserKey='';
+try {browserKey=localStorage.getItem(browserKeyStorage) || '';} catch {}
+const browserLabel=()=>browserKey ? 'Browser '+browserKey.slice(0,8).toUpperCase() : '';
+function rememberBrowser(value) {
+  browserKey=value;
+  try {if (value) localStorage.setItem(browserKeyStorage,value);else localStorage.removeItem(browserKeyStorage);} catch {}
+}
 let syncTimer, pendingSync = false, syncing = false;
 let syncStatus = '';
 try { sessionToken = sessionStorage.getItem('apothecary-session') || ''; } catch {}
@@ -662,24 +670,41 @@ async function api(path,payload,method='POST') {
     signal:AbortSignal.timeout(12000)});
 }
 function scheduleSync() {
-  if (!syncEndpoint || !sessionToken) return;
+  if (!syncEndpoint || (!sessionToken && (!browserKey || !pendingUsage.length))) return;
   pendingSync=true;
   clearTimeout(syncTimer);
   syncTimer=setTimeout(syncProgress,300);
 }
 async function syncProgress() {
-  if (syncing || !sessionToken) return;
+  if (syncing || (!sessionToken && (!browserKey || !pendingUsage.length))) return;
   syncing=true;
   pendingSync=false;
   const sentToken = sessionToken;
+  const sentBrowser = browserKey;
   const sentBeds = [...beds];
   const sentUsage=pendingUsage.slice(0,15);
   try {
-    const response = await api('/progress',{records,beds:sentBeds,activity:[...pendingActivity,...sentUsage.filter(event=>event.completed)].slice(0,30),usage:sentUsage});
-    if (sessionToken!==sentToken) return;
+    const response = sentToken
+      ? await api('/progress',{records,beds:sentBeds,activity:[...pendingActivity,...sentUsage.filter(event=>event.completed)].slice(0,30),usage:sentUsage,browserKey:sentBrowser})
+      : await api('/guest-progress',{browserKey:sentBrowser,usage:sentUsage});
+    if (sessionToken!==sentToken || browserKey!==sentBrowser) return;
+    if (!sentToken) {
+      if (response.status===401) {
+        rememberBrowser('');
+        syncStatus='Sign in again to enable guest sync on this browser.';
+        return;
+      }
+      if (!response.ok) throw new Error('Guest sync failed');
+      const info=await response.json();
+      if (sessionToken!==sentToken || browserKey!==sentBrowser) return;
+      acknowledgeUsage(info,sentUsage);
+      syncStatus='Study activity synced as '+browserLabel()+'.';
+      return;
+    }
     if (response.status===401) {
       setSession('');
-      syncStatus='Your session expired. Sign in again to sync.';
+      syncStatus=browserKey?'Your sign-in expired. Study activity can still sync on this browser.':'Your session expired. Sign in again to sync.';
+      if (browserKey && pendingUsage.length) pendingSync=true;
       return;
     }
     if (!response.ok) throw new Error('Sync failed');
@@ -698,13 +723,7 @@ async function syncProgress() {
       if (incoming && (!local || incoming.stage>local.stage ||
           (incoming.stage===local.stage && incoming.due>local.due))) records[id]=incoming;
     }
-    if (Array.isArray(cloud.usageAcknowledged) && cloud.usageAcknowledged.length) {
-      const acknowledged=new Set(cloud.usageAcknowledged);
-      const sent=new Set(sentUsage.filter(event=>acknowledged.has(event.id)));
-      pendingUsage=pendingUsage.filter(event=>!sent.has(event));
-      saveUsage();
-      if (pendingUsage.length) pendingSync=true;
-    }
+    acknowledgeUsage(cloud,sentUsage);
     const changed = sentBeds.some((bed,i)=>bed && (bed.type!==cloud.beds[i]?.type || bed.planted!==cloud.beds[i]?.planted));
     beds = beds.map((bed,i)=>bed!==sentBeds[i] ? bed : cloud.beds[i]);
     localStorage.setItem(key,JSON.stringify(records));
@@ -724,13 +743,32 @@ async function syncProgress() {
     if (pendingSync && sessionToken) scheduleSync();
   }
 }
+function acknowledgeUsage(data,sentUsage) {
+  if (!Array.isArray(data.usageAcknowledged) || !data.usageAcknowledged.length) return;
+  const acknowledged=new Set(data.usageAcknowledged);
+  const sent=new Set(sentUsage.filter(event=>acknowledged.has(event.id)));
+  pendingUsage=pendingUsage.filter(event=>!sent.has(event));
+  saveUsage();
+  if (pendingUsage.length) pendingSync=true;
+}
 function openAccount() {
   stopWorld();
   main.innerHTML = `<button id="account-back">← Quest map</button><section class="panel"><h2>Progress sync</h2>
     <p id="sync-status" role="status">${esc(syncStatus)}</p>
+    ${browserKey ? `<p><strong>${browserLabel()}</strong> can sync study activity even when signed out.</p>
+      <div class="row">${sessionToken?'':'<button id="guest-sync">Sync study activity</button>'}<button id="forget-browser">Turn off guest sync on this browser</button></div>` :
+      '<p>Sign in once to enable guest study sync on this browser.</p>'}
     ${sessionToken ? '<div class="row"><button id="sync-now" class="primary">Sync now</button><button id="sign-out">Log out</button></div>' :
       '<form class="answers" id="sign-in"><div><label for="username">Username</label><input id="username" autocomplete="username" autocapitalize="none" required></div><div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div><div><button class="primary">Sign in</button></div></form>'}</section>`;
   document.querySelector('#account-back').onclick=home;
+  if (browserKey) {
+    document.querySelector('#forget-browser').onclick=()=>{
+      rememberBrowser('');
+      syncStatus='Guest sync is off on this browser.';
+      openAccount();
+    };
+    if (!sessionToken) document.querySelector('#guest-sync').onclick=syncProgress;
+  }
   if (sessionToken) {
     document.querySelector('#sync-now').onclick=syncProgress;
     document.querySelector('#sign-out').onclick=logOut;
@@ -743,10 +781,12 @@ function openAccount() {
       submit.disabled=true;
       status.textContent='Signing in…';
       try {
-        const response=await api('/login',{username:form.querySelector('#username').value,password:form.querySelector('#password').value});
+        const response=await api('/login',{username:form.querySelector('#username').value,password:form.querySelector('#password').value,browserKey});
         const data=await response.json();
         if (!response.ok) {status.textContent=data.error || 'Sign-in failed.';return;}
+        if (data.browserKey) rememberBrowser(data.browserKey);
         setSession(data.token);
+        scheduleSync();
         await syncProgress();
         if (form.isConnected) openAccount();
       } catch {
@@ -766,6 +806,7 @@ async function logOut() {
   setSession('');
   syncStatus='Logged out.';
   openAccount();
+  scheduleSync();
   await revocation;
 }
 if (syncEndpoint && !parentView) {
@@ -1137,18 +1178,18 @@ async function loadParentReport() {
     <li><strong>${answerAttempts}</strong> recorded answer attempts (including retries)</li>
     <li><strong>${elapsed(activeSeconds)}</strong> estimated active answering time</li>
     <li>Last completed round: ${completed.length?esc(new Date(completed[0].finished).toLocaleString()):'No completed rounds reported yet'}</li></ul>
-    <p class="muted">Activity appears after Anna signs in and her device syncs. Attempts and estimated time start with this update. Time counts up to 60 seconds per answer on the visible quiz screen. Accuracy uses first answers.</p>
+    <p class="muted">Activity appears after Anna’s browser syncs. Browsers linked by a prior sign-in can report activity while signed out. Attempts and estimated time start with this update. Time counts up to 60 seconds per answer on the visible quiz screen. Accuracy uses first answers.</p>
     <h3>Boss battles with Sarah</h3>
     ${battles.length ? `<p>${finishedBattles.length} completed · ${battles.length-finishedBattles.length} incomplete${bestBattle?' · Best completed score '+score(bestBattle):''}</p>
     <div class="garden-orders">${battles.slice(0,15).map((event,i)=>`<details ${i===0?'open':''}>
-      <summary>${esc(new Date(event.finished).toLocaleString())} · ${score(aggregate(event.areas))}${event.completed===false?' · Incomplete':''}</summary>
+      <summary>${esc(new Date(event.finished).toLocaleString())} · ${score(aggregate(event.areas))}${event.completed===false?' · Incomplete':''}${event.browser?' · '+esc(event.browser):''}${event.guest?' · Guest sync':''}</summary>
       ${Number.isInteger(event.answers)?`<p>${event.answers} answer attempts · ${elapsed(event.seconds)} estimated answering time</p>`:''}
       <ul>${event.areas.slice(0,quests.length).map((pair,id)=>pair[1]?`<li>${esc(quests[id][0])} · ${score(pair)}</li>`:'').join('')}</ul>
     </details>`).join('')}</div>` : '<p>No boss battles have synced yet. Anna can sign in on the device she used and choose Sync account → Sync now.</p>'}
     <h3>Suggested review</h3><p>${focus.length?focus.map(section=>esc(section.name)+' · '+score(section.result)).join('<br>'):'No areas flagged in the current results.'}</p>
     <h3>Performance by quest</h3><div class="report-table" tabindex="0" role="region" aria-label="Performance by quest"><table><thead><tr><th scope="col">Quest</th><th scope="col">Mastery</th><th scope="col">30-day accuracy</th></tr></thead><tbody>
     ${sections.map(section=>`<tr><th scope="row">${esc(section.name)}</th><td>${section.mastery}</td><td>${score(section.result)}</td></tr>`).join('')}</tbody></table></div>
-    <h3>Recent rounds</h3>${events.length?`<ul>${events.slice(0,15).map(event=>`<li>${esc(new Date(event.finished).toLocaleString())} · ${labels[event.mode]} · ${score(aggregate(event.areas))}${event.mode==='definitions'?' (self-rated)':''}${event.completed===false?' · Incomplete':''}${Number.isInteger(event.answers)?' · '+event.answers+' attempts · '+elapsed(event.seconds):''}</li>`).join('')}</ul>`:'<p>No study activity has synced yet.</p>'}</section>`;
+    <h3>Recent rounds</h3>${events.length?`<ul>${events.slice(0,15).map(event=>`<li>${esc(new Date(event.finished).toLocaleString())} · ${labels[event.mode]} · ${score(aggregate(event.areas))}${event.mode==='definitions'?' (self-rated)':''}${event.completed===false?' · Incomplete':''}${event.browser?' · '+esc(event.browser):''}${event.guest?' · Guest sync':''}${Number.isInteger(event.answers)?' · '+event.answers+' attempts · '+elapsed(event.seconds):''}</li>`).join('')}</ul>`:'<p>No study activity has synced yet.</p>'}</section>`;
   document.querySelector('#report-refresh').onclick=()=>loadParentReport().catch(error=>{const status=document.querySelector('#report-status');if(status)status.textContent=error.message;});
   document.querySelector('#report-logout').onclick=async()=>{
     const request=parentRequest('/login','DELETE').catch(()=>{});

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -13,6 +13,22 @@ const activityModes = ['names','review','facts','clues','cases','definitions','b
 const origin = 'https://www.fireboltservices.com';
 mkdirSync(directory, {recursive:true,mode:0o700});
 const file = join(directory,'progress.json');
+const guestKeyFile = join(directory,'guest-signing-key');
+try { writeFileSync(guestKeyFile, randomBytes(32), {flag:'wx',mode:0o600}); }
+catch (error) { if (error.code !== 'EEXIST') throw error; }
+const guestKey=readFileSync(guestKeyFile);
+function guestSignature(id) {
+  return createHmac('sha256',guestKey).update(id).digest('hex');
+}
+function issueGuestToken() {
+  const id=randomBytes(16).toString('hex');
+  return id+'.'+guestSignature(id);
+}
+function guestBrowser(token) {
+  if (typeof token!=='string' || !/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(token)) return '';
+  const [id,signature]=token.split('.');
+  return timingSafeEqual(Buffer.from(signature,'hex'),Buffer.from(guestSignature(id),'hex')) ? 'Browser '+id.slice(0,8).toUpperCase() : '';
+}
 let state = {records:{},beds:Array(8).fill(null)};
 try { state = JSON.parse(readFileSync(file,'utf8')); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -37,7 +53,7 @@ async function readJson(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function mergeProgress(input, now) {
+function mergeProgress(input, now, browser='', guest=false) {
   if (!input || !input.records || !Array.isArray(input.beds)) throw new TypeError('Invalid progress');
   const records = {...state.records};
   for (let i=0; i<36; i++) {
@@ -82,13 +98,21 @@ function mergeProgress(input, now) {
         !Number.isInteger(event.seconds) || event.seconds<0 || event.seconds>event.answers*60 ||
         typeof event.completed!=='boolean') continue;
     const previous=activity.get(event.id);
+    if (guest && previous?.browser && previous.browser!==browser) continue;
     if (!Number.isInteger(previous?.answers) || (!previous.completed && (
       event.answers>previous.answers || (event.answers===previous.answers && event.completed)))) {
-      activity.set(event.id,{...summary,answers:event.answers,seconds:event.seconds,completed:event.completed});
+      activity.set(event.id,{...summary,answers:event.answers,seconds:event.seconds,completed:event.completed,
+        browser:browser || previous?.browser || '', guest:guest || previous?.guest===true});
     }
     usageAcknowledged.push(event.id);
   }
   return {updated:{records,beds,activity:[...activity.values()].sort((a,b)=>a.finished-b.finished).slice(-1000)},acknowledged,usageAcknowledged};
+}
+
+function saveProgress(updated) {
+  writeFileSync(file+'.tmp',JSON.stringify(updated),{mode:0o600});
+  renameSync(file+'.tmp',file);
+  state=updated;
 }
 
 createServer(async (req,res) => {
@@ -123,10 +147,18 @@ createServer(async (req,res) => {
       failed.delete(ip);
       const token = randomBytes(32).toString('base64url');
       sessions.set(token,{expiry:now+expiresIn,username});
-      return send(200,{token});
+      return send(200,username==='Anna' ? {token,browserKey:guestBrowser(login.browserKey) ? login.browserKey : issueGuestToken()} : {token});
     }
     const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     const session = sessions.get(token);
+    if (req.url==='/guest-progress' && req.method==='POST') {
+      const input=await readJson(req);
+      const browser=guestBrowser(input?.browserKey);
+      if (!browser) return send(401,{error:'Sign in once to enable guest sync on this browser.'});
+      const {updated,usageAcknowledged}=mergeProgress({records:{},beds:[],usage:input.usage},now,browser,true);
+      saveProgress(updated);
+      return send(200,{usageAcknowledged});
+    }
     if (!session) return send(401,{error:'Sign in to sync progress.'});
     if (req.url==='/login' && req.method==='DELETE') {
       sessions.delete(token);
@@ -138,10 +170,9 @@ createServer(async (req,res) => {
     }
     if (req.url==='/progress' && req.method==='POST') {
       if (session.username!=='Anna') return send(403,{error:'Student access required.'});
-      const {updated,acknowledged,usageAcknowledged} = mergeProgress(await readJson(req),now);
-      writeFileSync(file+'.tmp',JSON.stringify(updated),{mode:0o600});
-      renameSync(file+'.tmp',file);
-      state = updated;
+      const input=await readJson(req);
+      const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,guestBrowser(input?.browserKey));
+      saveProgress(updated);
       return send(200,{records:state.records,beds:state.beds,acknowledged,usageAcknowledged});
     }
     send(404,{error:'Unknown endpoint.'});

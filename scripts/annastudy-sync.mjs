@@ -31,7 +31,7 @@ async function readJson(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 16384) throw new RangeError('Body too large');
+    if (size > 32768) throw new RangeError('Body too large');
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -61,7 +61,10 @@ function mergeProgress(input, now) {
   }
   const activity = new Map((state.activity || []).map(event=>[event.id,event]));
   const acknowledged = [];
-  for (const event of Array.isArray(input.activity) ? input.activity.slice(0,30) : []) {
+  const usageAcknowledged = [];
+  const incoming = (Array.isArray(input.activity) ? input.activity.slice(0,30) : []).map(event=>[event,false])
+    .concat((Array.isArray(input.usage) ? input.usage.slice(0,30) : []).map(event=>[event,true]));
+  for (const [event,isUsage] of incoming) {
     if (!event || typeof event.id !== 'string' || !/^[a-f0-9-]{36}$/.test(event.id) ||
         !activityModes.includes(event.mode) || !Number.isSafeInteger(event.finished) || event.finished<=0 ||
         event.finished>now+60000 || !Array.isArray(event.areas) || event.areas.length!==11 ||
@@ -69,10 +72,23 @@ function mergeProgress(input, now) {
           pair[0]>=0 && pair[0]<=pair[1] && pair[1]<=51)) continue;
     const count=event.areas.reduce((sum,pair)=>sum+pair[1],0);
     if (count<1 || count>51) continue;
-    if (!activity.has(event.id)) activity.set(event.id,{id:event.id,mode:event.mode,finished:event.finished,areas:event.areas});
-    acknowledged.push(event.id);
+    const summary={id:event.id,mode:event.mode,finished:event.finished,areas:event.areas};
+    if (!isUsage) {
+      if (!activity.has(event.id)) activity.set(event.id,summary);
+      acknowledged.push(event.id);
+      continue;
+    }
+    if (!Number.isInteger(event.answers) || event.answers<count || event.answers>count*2 ||
+        !Number.isInteger(event.seconds) || event.seconds<0 || event.seconds>event.answers*60 ||
+        typeof event.completed!=='boolean') continue;
+    const previous=activity.get(event.id);
+    if (!Number.isInteger(previous?.answers) || (!previous.completed && (
+      event.answers>previous.answers || (event.answers===previous.answers && event.completed)))) {
+      activity.set(event.id,{...summary,answers:event.answers,seconds:event.seconds,completed:event.completed});
+    }
+    usageAcknowledged.push(event.id);
   }
-  return {updated:{records,beds,activity:[...activity.values()].sort((a,b)=>a.finished-b.finished).slice(-1000)},acknowledged};
+  return {updated:{records,beds,activity:[...activity.values()].sort((a,b)=>a.finished-b.finished).slice(-1000)},acknowledged,usageAcknowledged};
 }
 
 createServer(async (req,res) => {
@@ -122,11 +138,11 @@ createServer(async (req,res) => {
     }
     if (req.url==='/progress' && req.method==='POST') {
       if (session.username!=='Anna') return send(403,{error:'Student access required.'});
-      const {updated,acknowledged} = mergeProgress(await readJson(req),now);
+      const {updated,acknowledged,usageAcknowledged} = mergeProgress(await readJson(req),now);
       writeFileSync(file+'.tmp',JSON.stringify(updated),{mode:0o600});
       renameSync(file+'.tmp',file);
       state = updated;
-      return send(200,{records:state.records,beds:state.beds,acknowledged});
+      return send(200,{records:state.records,beds:state.beds,acknowledged,usageAcknowledged});
     }
     send(404,{error:'Unknown endpoint.'});
   } catch (error) {

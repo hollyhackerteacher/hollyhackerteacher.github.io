@@ -140,6 +140,9 @@ const key = 'apothecary-quest-v1';
 const activityKey = 'apothecary-pending-activity-v1';
 const parentView = new URLSearchParams(location.search).has('parent');
 let pendingActivity = [];
+const usageKey='apothecary-pending-usage-v1';
+let pendingUsage=[];
+try {const saved=JSON.parse(localStorage.getItem(usageKey));if(Array.isArray(saved)) pendingUsage=saved;} catch {}
 try {
   const saved=JSON.parse(localStorage.getItem(activityKey));
   if (Array.isArray(saved)) pendingActivity=saved;
@@ -148,13 +151,23 @@ function saveActivity() {
   try {localStorage.setItem(activityKey,JSON.stringify(pendingActivity));}
   catch {storageOK=false;}
 }
-function recordRound() {
-  if (!round.activity || !crypto.randomUUID) return;
-  pendingActivity.push({id:crypto.randomUUID(),mode,finished:Date.now(),areas:round.activity});
-  pendingActivity=pendingActivity.slice(-1000);
-  round.activity=null;
-  saveActivity();
+function saveUsage() {
+  try {localStorage.setItem(usageKey,JSON.stringify(pendingUsage));}
+  catch {storageOK=false;}
+}
+function recordUsage(completed=false) {
+  if (!round.id || !round.answers) return;
+  const snapshot={id:round.id,mode,finished:Date.now(),areas:round.activity.map(pair=>[...pair]),
+    answers:round.answers,seconds:Math.round(round.activeMs/1000),completed};
+  pendingUsage=pendingUsage.filter(event=>event.id!==snapshot.id);
+  pendingUsage.push(snapshot);
+  pendingUsage=pendingUsage.slice(-1000);
+  saveUsage();
   scheduleSync();
+}
+function recordAttempt() {
+  round.answers++;
+  if (document.visibilityState!=='hidden') round.activeMs+=Math.min(60000,performance.now()-round.questionShown);
 }
 function countAnswer(good) {
   const area=current.area ?? current.drug?.quest ?? (mode==='clues' ? quests.length-1 : quests.length);
@@ -216,7 +229,7 @@ function home() {
     <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
     <p class="muted">Match a brand and generic name in separate rounds. Match them again at least 24 hours later to earn mastery.</p>
     ${storageOK ? '' : '<p role="status">This browser could not save progress. You can still play in this tab.</p>'}</section>
-    <footer>Course-packet practice · Sign in to sync progress across devices. · <a href="?parent">Parent portal</a></footer>`;
+    <footer>Course-packet practice · Sign in to sync progress and study activity. · <a href="?parent">Parent portal</a></footer>`;
   rank();
   main.querySelectorAll('[data-quest]').forEach(btn => btn.onclick = () => quest(Number(btn.dataset.quest)));
   document.querySelector('#review').onclick = () => start(drugs.filter(due).slice(0,8), 'review', 'Due review');
@@ -287,7 +300,7 @@ function makeQuestion(drug, index, kind=mode) {
 function start(group, kind, title, questIndex) {
   stopWorld();
   mode = kind;
-  round = {title, questIndex, activity:Array.from({length:quests.length+1},()=>[0,0]), startingSeeds:earnedSeeds(), factOffset:Math.floor(Math.random()*2)};
+  round = {title, questIndex, id:crypto.randomUUID?.(), answers:0, activeMs:0, activity:Array.from({length:quests.length+1},()=>[0,0]), startingSeeds:earnedSeeds(), factOffset:Math.floor(Math.random()*2)};
   attempts = new Map();
   if (kind === 'boss') {
     round.results = [];
@@ -308,6 +321,7 @@ function next() {
   current = queue.shift();
   selected = false;
   if (!current) return finish();
+  round.questionShown=performance.now();
   if (mode === 'definitions') return showDefinition();
   const {prompt, correct, pool} = current;
   const distractors = mix([...new Set(pool)].filter(value => !correct.includes(value))).slice(0,3);
@@ -339,8 +353,8 @@ function showDefinition() {
     document.querySelector('#definition-checklist').hidden=false;
     document.querySelector('#checklist-title').focus();
   };
-  document.querySelector('#definition-got').onclick=()=>{countAnswer(true);right++;next();};
-  document.querySelector('#definition-review').onclick=()=>{countAnswer(false);misses++;next();};
+  document.querySelector('#definition-got').onclick=()=>{recordAttempt();countAnswer(true);recordUsage();right++;next();};
+  document.querySelector('#definition-review').onclick=()=>{recordAttempt();countAnswer(false);recordUsage();misses++;next();};
   focusTitle();
 }
 function advance(id) {
@@ -360,9 +374,11 @@ function answer(value, clicked) {
   if (selected) return;
   selected = true;
   const good = current.correct.includes(value);
+  recordAttempt();
   if (mode === 'boss') {
     round.results.push({question:current,value,good});
     countAnswer(good);
+    recordUsage();
     if (good) right++;
     return next();
   }
@@ -378,6 +394,7 @@ function answer(value, clicked) {
       queue.splice(Math.min(3,queue.length),0,current);
     }
   }
+  recordUsage();
   main.querySelectorAll('.answers button, .answers input').forEach(element => {
     element.disabled = true;
     if (element.hasAttribute('data-answer') && current.correct.includes(element.textContent)) element.classList.add('correct');
@@ -392,7 +409,7 @@ function answer(value, clicked) {
   nextButton.focus();
 }
 function finish() {
-  recordRound();
+  recordUsage(true);
   if (mode === 'boss') return bossReport();
   if (mode === 'definitions') {
     main.innerHTML = `<section class="panel"><h2>Explanation practice complete</h2>
@@ -641,8 +658,9 @@ async function syncProgress() {
   pendingSync=false;
   const sentToken = sessionToken;
   const sentBeds = [...beds];
+  const sentUsage=pendingUsage.slice(0,15);
   try {
-    const response = await api('/progress',{records,beds:sentBeds,activity:pendingActivity.slice(0,30)});
+    const response = await api('/progress',{records,beds:sentBeds,activity:[...pendingActivity,...sentUsage.filter(event=>event.completed)].slice(0,30),usage:sentUsage});
     if (sessionToken!==sentToken) return;
     if (response.status===401) {
       setSession('');
@@ -665,11 +683,21 @@ async function syncProgress() {
       if (incoming && (!local || incoming.stage>local.stage ||
           (incoming.stage===local.stage && incoming.due>local.due))) records[id]=incoming;
     }
+    if (Array.isArray(cloud.usageAcknowledged) && cloud.usageAcknowledged.length) {
+      const acknowledged=new Set(cloud.usageAcknowledged);
+      const sent=new Set(sentUsage.filter(event=>acknowledged.has(event.id)));
+      pendingUsage=pendingUsage.filter(event=>!sent.has(event));
+      saveUsage();
+      if (pendingUsage.length) pendingSync=true;
+    }
     const changed = sentBeds.some((bed,i)=>bed && (bed.type!==cloud.beds[i]?.type || bed.planted!==cloud.beds[i]?.planted));
     beds = beds.map((bed,i)=>bed!==sentBeds[i] ? bed : cloud.beds[i]);
     localStorage.setItem(key,JSON.stringify(records));
     localStorage.setItem(gardenKey,JSON.stringify(beds));
     syncStatus=changed ? 'Progress synced. The garden kept plots already saved to your account.' : 'Progress synced.';
+    if (sentUsage.length && !Array.isArray(cloud.usageAcknowledged)) {
+      syncStatus='Progress synced. Detailed activity is queued until the reporting server is updated.';
+    }
     rank();
   } catch {
     syncStatus='Sync unavailable. Your game still saves in this browser.';
@@ -731,6 +759,7 @@ if (syncEndpoint && !parentView) {
   setSession(sessionToken);
   window.addEventListener('online',scheduleSync);
   document.addEventListener('visibilitychange',()=>{
+    if (round && current) round.questionShown=performance.now();
     if (document.visibilityState==='visible') scheduleSync();
   });
   scheduleSync();
@@ -1064,6 +1093,11 @@ async function loadParentReport() {
   const events=[...data.activity].sort((a,b)=>b.finished-a.finished);
   const recent=events.filter(event=>event.finished>=Date.now()-30*86400000);
   const activeDays=new Set(recent.map(event=>new Date(event.finished).toDateString())).size;
+  const tracked=recent.filter(event=>Number.isInteger(event.answers));
+  const completed=events.filter(event=>event.completed!==false);
+  const answerAttempts=tracked.reduce((sum,event)=>sum+event.answers,0);
+  const activeSeconds=tracked.reduce((sum,event)=>sum+event.seconds,0);
+  const elapsed=seconds=>seconds<60 ? seconds+' sec' : Math.floor(seconds/60)+' min '+(seconds%60)+' sec';
   const labels={names:'Name practice',review:'Review',facts:'Drug facts',clues:'Name clues',cases:'Pharmacy cases',definitions:'Explanation self-check',boss:'Boss test'};
   const aggregate=list=>list.reduce(([right,asked],[good,total])=>[right+good,asked+total],[0,0]);
   const score=([right,asked])=>asked ? right+'/'+asked+' ('+Math.round(right/asked*100)+'%)' : '—';
@@ -1079,13 +1113,15 @@ async function loadParentReport() {
     <button id="report-refresh">Refresh</button><button id="report-logout">Log out</button></div></div>
     <p id="report-status" role="status"></p><ul>
     <li><strong>${mastery} of ${drugs.length}</strong> drugs mastered</li>
-    <li><strong>${recent.length}</strong> completed rounds across <strong>${activeDays}</strong> active days in the last 30 days</li>
-    <li>Last completed round: ${events.length?esc(new Date(events[0].finished).toLocaleString()):'No activity reported yet'}</li></ul>
-    <p class="muted">Activity starts with this update and appears after Anna’s device syncs. Accuracy is based on first answers in completed rounds.</p>
+    <li><strong>${recent.filter(event=>event.completed!==false).length}</strong> completed rounds across <strong>${activeDays}</strong> active days in the last 30 days</li>
+    <li><strong>${answerAttempts}</strong> recorded answer attempts (including retries)</li>
+    <li><strong>${elapsed(activeSeconds)}</strong> estimated active answering time</li>
+    <li>Last completed round: ${completed.length?esc(new Date(completed[0].finished).toLocaleString()):'No completed rounds reported yet'}</li></ul>
+    <p class="muted">Activity appears after Anna signs in and her device syncs. Attempts and estimated time start with this update. Time counts up to 60 seconds per answer on the visible quiz screen. Accuracy uses first answers.</p>
     <h3>Suggested review</h3><p>${focus.length?focus.map(section=>esc(section.name)+' · '+score(section.result)).join('<br>'):'No areas flagged in the current results.'}</p>
     <h3>Performance by quest</h3><div class="report-table" tabindex="0" role="region" aria-label="Performance by quest"><table><thead><tr><th scope="col">Quest</th><th scope="col">Mastery</th><th scope="col">30-day accuracy</th></tr></thead><tbody>
     ${sections.map(section=>`<tr><th scope="row">${esc(section.name)}</th><td>${section.mastery}</td><td>${score(section.result)}</td></tr>`).join('')}</tbody></table></div>
-    <h3>Recent rounds</h3>${events.length?`<ul>${events.slice(0,15).map(event=>`<li>${esc(new Date(event.finished).toLocaleString())} · ${labels[event.mode]} · ${score(aggregate(event.areas))}${event.mode==='definitions'?' (self-rated)':''}</li>`).join('')}</ul>`:'<p>No completed rounds have synced yet.</p>'}</section>`;
+    <h3>Recent rounds</h3>${events.length?`<ul>${events.slice(0,15).map(event=>`<li>${esc(new Date(event.finished).toLocaleString())} · ${labels[event.mode]} · ${score(aggregate(event.areas))}${event.mode==='definitions'?' (self-rated)':''}${event.completed===false?' · Incomplete':''}${Number.isInteger(event.answers)?' · '+event.answers+' attempts · '+elapsed(event.seconds):''}</li>`).join('')}</ul>`:'<p>No study activity has synced yet.</p>'}</section>`;
   document.querySelector('#report-refresh').onclick=()=>loadParentReport().catch(error=>{const status=document.querySelector('#report-status');if(status)status.textContent=error.message;});
   document.querySelector('#report-logout').onclick=async()=>{
     const request=parentRequest('/login','DELETE').catch(()=>{});

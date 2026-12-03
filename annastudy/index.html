@@ -144,6 +144,14 @@ const drugs = rows.map(([quest, names, generic, category], id) => ({
   source:drug.source, section:drug.section, schedule:drug.schedule||'Schedule not transcribed', form:drug.form||'See teacher sheet'
 }))));
 const key = 'apothecary-quest-v1';
+let accountId='';
+try {accountId=sessionStorage.getItem('apothecary-account') || (sessionStorage.getItem('apothecary-session')?'anna':'');}catch{}
+const browserKeyStorage='apothecary-browser-key-v1';
+const localStorage={
+  getItem(name){if(name===browserKeyStorage)return window.localStorage.getItem(name);return accountId?window.localStorage.getItem(accountId==='anna'?name:accountId+':'+name):null;},
+  setItem(name,value){if(name===browserKeyStorage)return window.localStorage.setItem(name,value);if(accountId)window.localStorage.setItem(accountId==='anna'?name:accountId+':'+name,value);},
+  removeItem(name){if(name===browserKeyStorage)return window.localStorage.removeItem(name);if(accountId)window.localStorage.removeItem(accountId==='anna'?name:accountId+':'+name);}
+};
 const activityKey = 'apothecary-pending-activity-v1';
 const parentView = new URLSearchParams(location.search).has('parent');
 let pendingActivity = [];
@@ -219,6 +227,7 @@ function questCards() {
     }).join('');
 }
 function home() {
+  if(!sessionToken || !accountId)return openAccount();
   rank();
   const waiting = drugs.filter(due).length;
   main.innerHTML = `
@@ -238,7 +247,7 @@ function home() {
     <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
     <p class="muted">Match a brand and generic name in separate rounds. Match them again at least 24 hours later to earn mastery.</p>
     ${storageOK ? '' : '<p role="status">This browser could not save progress. You can still play in this tab.</p>'}</section>
-    <footer>Course-packet practice · Sign in to sync progress and study activity. · <a href="?parent">Parent portal</a></footer>`;
+    <footer>Course-packet practice · <a href="?parent">Parent portal</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;
   rank();
   main.querySelectorAll('[data-quest]').forEach(btn => btn.onclick = () => quest(Number(btn.dataset.quest)));
   document.querySelector('#review').onclick = () => start(drugs.filter(due).slice(0,8), 'review', 'Due review');
@@ -662,7 +671,6 @@ const syncEndpoint = document.querySelector('meta[name="annastudy-sync-api"]').c
 const account = document.querySelector('#account');
 const logout = document.querySelector('#logout');
 let sessionToken = '';
-const browserKeyStorage='apothecary-browser-key-v1';
 let browserKey='';
 try {browserKey=localStorage.getItem(browserKeyStorage) || '';} catch {}
 const browserLabel=()=>browserKey ? 'Browser '+browserKey.slice(0,8).toUpperCase() : '';
@@ -679,7 +687,7 @@ function setSession(token) {
     if (token) sessionStorage.setItem('apothecary-session',token);
     else sessionStorage.removeItem('apothecary-session');
   } catch {}
-  account.textContent = token ? 'Sync account' : 'Sign in';
+  account.textContent = token ? 'Account' : 'Sign in';
   logout.hidden = !token;
 }
 async function api(path,payload,method='POST') {
@@ -690,13 +698,13 @@ async function api(path,payload,method='POST') {
     signal:AbortSignal.timeout(12000)});
 }
 function scheduleSync() {
-  if (!syncEndpoint || (!sessionToken && (!browserKey || !pendingUsage.length))) return;
+  if (!syncEndpoint || !sessionToken) return;
   pendingSync=true;
   clearTimeout(syncTimer);
   syncTimer=setTimeout(syncProgress,300);
 }
 async function syncProgress() {
-  if (syncing || (!sessionToken && (!browserKey || !pendingUsage.length))) return;
+  if (syncing || !sessionToken) return;
   syncing=true;
   pendingSync=false;
   const sentToken = sessionToken;
@@ -704,27 +712,14 @@ async function syncProgress() {
   const sentBeds = [...beds];
   const sentUsage=pendingUsage.slice(0,15);
   try {
-    const response = sentToken
-      ? await api('/progress',{records,beds:sentBeds,extras,activity:pendingActivity.slice(0,30),usage:sentUsage,browserKey:sentBrowser})
-      : await api('/guest-progress',{browserKey:sentBrowser,usage:sentUsage});
+    const response = await api('/progress',{records,beds:sentBeds,extras,activity:pendingActivity.slice(0,30),usage:sentUsage,browserKey:sentBrowser});
     if (sessionToken!==sentToken || browserKey!==sentBrowser) return;
-    if (!sentToken) {
-      if (response.status===401) {
-        rememberBrowser('');
-        syncStatus='Sign in again to enable guest sync on this browser.';
-        return;
-      }
-      if (!response.ok) throw new Error('Guest sync failed');
-      const info=await response.json();
-      if (sessionToken!==sentToken || browserKey!==sentBrowser) return;
-      acknowledgeUsage(info,sentUsage);
-      syncStatus='Study activity synced as '+browserLabel()+'.';
-      return;
-    }
     if (response.status===401) {
       setSession('');
-      syncStatus=browserKey?'Your sign-in expired. Study activity can still sync on this browser.':'Your session expired. Sign in again to sync.';
-      if (browserKey && pendingUsage.length) pendingSync=true;
+      accountId='';
+      try{sessionStorage.removeItem('apothecary-account');}catch{}
+      syncStatus='Your session expired. Sign in again.';
+      location.reload();
       return;
     }
     if (!response.ok) throw new Error('Sync failed');
@@ -776,22 +771,12 @@ function acknowledgeUsage(data,sentUsage) {
 }
 function openAccount() {
   stopWorld();
-  main.innerHTML = `<button id="account-back">← Quest map</button><section class="panel"><h2>Progress sync</h2>
+  main.innerHTML = `${sessionToken?'<button id="account-back">← Quest map</button>':''}<section class="panel"><h2>${sessionToken?'Your account':'Sign in to Apothecary Quest'}</h2>
     <p id="sync-status" role="status">${esc(syncStatus)}</p>
-    ${browserKey ? `<p><strong>${browserLabel()}</strong> can sync study activity even when signed out.</p>
-      <div class="row">${sessionToken?'':'<button id="guest-sync">Sync study activity</button>'}<button id="forget-browser">Turn off guest sync on this browser</button></div>` :
-      '<p>Sign in once to enable guest study sync on this browser.</p>'}
     ${sessionToken ? '<div class="row"><button id="sync-now" class="primary">Sync now</button><button id="sign-out">Log out</button></div>' :
-      '<form class="answers" id="sign-in"><div><label for="username">Username</label><input id="username" autocomplete="username" autocapitalize="none" required></div><div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div><div><button class="primary">Sign in</button></div></form>'}</section>`;
-  document.querySelector('#account-back').onclick=home;
-  if (browserKey) {
-    document.querySelector('#forget-browser').onclick=()=>{
-      rememberBrowser('');
-      syncStatus='Guest sync is off on this browser.';
-      openAccount();
-    };
-    if (!sessionToken) document.querySelector('#guest-sync').onclick=syncProgress;
-  }
+      '<form class="answers" id="sign-in"><div><label for="username">Username</label><input id="username" autocomplete="username" autocapitalize="none" required></div><div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div><div><button class="primary">Sign in</button></div></form><button id="show-request">Request a new user</button>'}</section>
+    <footer><a href="?parent">Parent portal</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;
+  if(sessionToken)document.querySelector('#account-back').onclick=home;
   if (sessionToken) {
     document.querySelector('#sync-now').onclick=syncProgress;
     document.querySelector('#sign-out').onclick=logOut;
@@ -808,17 +793,56 @@ function openAccount() {
         const data=await response.json();
         if (!response.ok) {status.textContent=data.error || 'Sign-in failed.';return;}
         if (data.browserKey) rememberBrowser(data.browserKey);
+        accountId=data.accountId;
+        sessionStorage.setItem('apothecary-account',accountId);
         setSession(data.token);
-        scheduleSync();
-        await syncProgress();
-        if (form.isConnected) openAccount();
+        location.reload();
       } catch {
         status.textContent='Could not reach the sync service. Try again later.';
       } finally {
         submit.disabled=false;
       }
     };
+    document.querySelector('#show-request').onclick=openRequestAccess;
   }
+  focusTitle();
+}
+function openRequestAccess(){
+  stopWorld();
+  main.innerHTML=`<button id="request-back">← Sign in</button><section class="panel"><h2>Request a new user</h2>
+    <p>For classmates age 13 or older. Enter a first name or alias. The class join code is case insensitive.</p>
+    <form id="access-form" class="answers">
+      <label>Student first name or alias<input name="studentFirstName" maxlength="40" autocomplete="given-name" required></label>
+      <label>Student email address<input name="studentEmail" type="email" maxlength="254" autocomplete="email" required></label>
+      <label>Parent first name or alias<input name="parentFirstName" maxlength="40" required></label>
+      <label>Parent email address<input name="parentEmail" type="email" maxlength="254" required></label>
+      <label>Class join code<input name="joinCode" maxlength="80" autocomplete="off" required></label>
+      <div class="panel"><h3>Privacy and project agreement</h3>
+        <p>Apothecary Quest is a fun side project Anna’s dad made to help her study. I’m happy to share it with classmates it might help. It may disappear at any time and is not a reliable study or medical reference.</p>
+        <p>Please use only a first name or alias. The form collects the student and parent email addresses to send separate logins. The game saves study progress and usage, cycles practice based on demonstrated mastery, and gives the linked parent a dashboard showing only that student’s activity. No classmates can see your progress.</p>
+        <p>Read the <a href="privacy.html" target="_blank" rel="noopener">full privacy notice</a>. Questions, feature requests, or data removal: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a>.</p>
+        <label class="check-row"><input name="agreed" type="checkbox" required> I agree to the privacy notice and understand this is an informal side project.</label></div>
+      <button class="primary">Submit request</button>
+    </form><p id="request-status" role="status"></p>
+    <p>After submitting, please allow a few minutes for separate login emails to reach the student and parent inboxes. Check spam folders too.</p></section>`;
+  document.querySelector('#request-back').onclick=openAccount;
+  const form=document.querySelector('#access-form');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const submit=form.querySelector('button[type="submit"],button.primary');
+    const status=document.querySelector('#request-status');
+    submit.disabled=true;
+    status.textContent='Submitting request…';
+    try{
+      const fields=Object.fromEntries(new FormData(form));
+      fields.agreed=form.elements.agreed.checked;
+      const response=await api('/request-access',fields);
+      const result=await response.json();
+      status.textContent=result.message || result.error || 'Request could not be completed.';
+      if(response.ok){form.reset();form.hidden=true;}
+    }catch{status.textContent='Could not reach the account service. Please try again later.';}
+    finally{submit.disabled=false;}
+  };
   focusTitle();
 }
 async function logOut() {
@@ -827,9 +851,10 @@ async function logOut() {
   clearTimeout(syncTimer);
   pendingSync=false;
   setSession('');
+  accountId='';
+  try{sessionStorage.removeItem('apothecary-account');}catch{}
   syncStatus='Logged out.';
-  openAccount();
-  scheduleSync();
+  location.reload();
   await revocation;
 }
 if (syncEndpoint && !parentView) {
@@ -1147,7 +1172,7 @@ function parentLogin(message='') {
       <label for="parent-user">Username<input id="parent-user" autocomplete="username" value="parent" required></label>
       <label for="parent-pass">Password<input id="parent-pass" type="password" autocomplete="current-password" required></label>
       <div><button class="primary">Sign in</button></div>
-    </form><p id="parent-status" role="status">${esc(message)}</p></section>`;
+    </form><p id="parent-status" role="status">${esc(message)}</p><p>Need a login? <a href="./">Request a new user from the game sign-in page</a>.</p><p><a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></p></section>`;
   const form=document.querySelector('#parent-form');
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -1204,7 +1229,7 @@ async function loadParentReport() {
   const passedVillages=(studentExtras.passed||[]).filter(id=>teacherSets[id-10]);
   const earned=(studentExtras.awards||[]).reduce((sum,item)=>sum+(item.coins||0),0);
   const spent=(studentExtras.purchases||[]).reduce((sum,purchase)=>sum+(decorations.find(d=>d.id===(purchase.item||purchase))?.cost||0),0);
-  main.innerHTML=`<a href="./">Return to game</a><section class="panel"><div class="row spread"><h2>Anna’s study report</h2><div class="row">
+  main.innerHTML=`<a href="./">Return to game</a><section class="panel"><div class="row spread"><h2>Student study report</h2><div class="row">
     <button id="report-refresh">Refresh</button><button id="report-logout">Log out</button></div></div>
     <p id="report-status" role="status"></p><ul>
     <li><strong>${mastery} of ${drugs.length}</strong> drugs mastered</li>
@@ -1216,7 +1241,7 @@ async function loadParentReport() {
     <p>${recent.filter(event=>event.mode==='flashcards').length} flashcards reviewed in the last 30 days.</p>
     <h3>Drugs and facts to revisit</h3>
     ${difficult.length?`<ul>${difficult.map(([id,item])=>`<li><strong>${esc(drugs[id].brands[0])} / ${esc(drugs[id].generic)}</strong> · ${item.count} missed first answers · ${[...item.prompts].slice(0,2).map(esc).join('; ')}</li>`).join('')}</ul>`:'<p>No missed drug facts reported in the last 30 days.</p>'}
-    <p class="muted">Activity appears after Anna’s browser syncs. Browsers linked by a prior sign-in can report activity while signed out. Attempts and estimated time start with this update. Time counts up to 60 seconds per answer on the visible quiz screen. Accuracy uses first answers.</p>
+    <p class="muted">Activity appears after the student signs in and their browser syncs. Time counts up to 60 seconds per answer on the visible quiz screen. Accuracy uses first answers.</p>
     <h3>Boss battles with Sarah</h3>
     ${battles.length ? `<p>${finishedBattles.length} completed · ${battles.length-finishedBattles.length} incomplete${bestBattle?' · Best completed score '+score(bestBattle):''}</p>
     <div class="garden-orders">${battles.slice(0,15).map((event,i)=>`<details ${i===0?'open':''}>
@@ -1224,7 +1249,7 @@ async function loadParentReport() {
       ${event.config?`<p>${event.config.villages.map(id=>esc(quests[id]?.[0]||'Unknown')).join(' + ')} · ${event.config.count} questions · ${esc(event.config.difficulty)} · ${esc(event.config.selection)}</p>`:''}
       ${Number.isInteger(event.answers)?`<p>${event.answers} answer attempts · ${elapsed(event.seconds)} estimated answering time</p>`:''}
       <ul>${event.areas.slice(0,quests.length).map((pair,id)=>pair[1]?`<li>${esc(quests[id][0])} · ${score(pair)}</li>`:'').join('')}</ul>
-    </details>`).join('')}</div>` : '<p>No boss battles have synced yet. Anna can sign in on the device she used and choose Sync account → Sync now.</p>'}
+    </details>`).join('')}</div>` : '<p>No boss battles have synced yet. Ask the student to sign in on the device they used and choose Account → Sync now.</p>'}
     <h3>Suggested review</h3><p>${focus.length?focus.map(section=>esc(section.name)+' · '+score(section.result)).join('<br>'):'No areas flagged in the current results.'}</p>
     <h3>Performance by quest</h3><div class="report-table" tabindex="0" role="region" aria-label="Performance by quest"><table><thead><tr><th scope="col">Quest</th><th scope="col">Mastery</th><th scope="col">30-day accuracy</th></tr></thead><tbody>
     ${sections.map(section=>`<tr><th scope="row">${esc(section.name)}</th><td>${section.mastery}</td><td>${score(section.result)}</td></tr>`).join('')}</tbody></table></div>

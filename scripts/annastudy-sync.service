@@ -1,0 +1,20 @@
+[Unit]
+Description=AnnaStudy progress sync
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=annastudy
+LoadCredential=password:/etc/annastudy/password
+LoadCredential=parent-password:/etc/annastudy/parent-password
+LoadCredential=join-code:/etc/annastudy/join-code
+LoadCredential=smtp-password:/etc/annastudy/smtp-password
+Environment=ANNASTUDY_DATA=/var/lib/annastudy
+Environment=ANNASTUDY_SMTP_USER=davidbowmanbyu@gmail.com
+Environment=ANNASTUDY_SMTP_PORT=587
+Environment=PORT=8791
+ExecStart=/opt/annastudy/start.sh "/usr/bin/node"
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

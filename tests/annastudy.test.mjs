@@ -97,3 +97,57 @@ test('older progress survives expanded sync and parent report includes new activ
     rmSync(directory,{recursive:true,force:true});
   }
 });
+
+test('class requests issue separate logins and isolate student and parent data',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'annastudy-accounts-'));
+  const port=await freePort();
+  const mailFile=join(directory,'sent-mail.jsonl');
+  writeFileSync(join(directory,'progress.json'),JSON.stringify({records:{0:{stage:3,due:Date.now()}},beds:Array(8).fill(null)}));
+  const child=spawn(process.execPath,[fileURLToPath(new URL('../scripts/annastudy-sync.mjs',import.meta.url))],{
+    cwd:fileURLToPath(root),env:{...process.env,NODE_ENV:'test',ANNASTUDY_PASSWORD:'anna-pass',
+      ANNASTUDY_PARENT_PASSWORD:'anna-parent',ANNASTUDY_JOIN_CODE:'catalyst',
+      ANNASTUDY_TEST_MAIL_FILE:mailFile,ANNASTUDY_DATA:directory,PORT:String(port)},stdio:'ignore'
+  });
+  const request=async(path,body,token='')=>{
+    const response=await fetch('http://127.0.0.1:'+port+path,{method:'POST',
+      headers:{Origin:'https://www.fireboltservices.com','Content-Type':'application/json',
+        ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+    return {status:response.status,data:await response.json()};
+  };
+  const form=(number,joinCode='CaTaLySt')=>({studentFirstName:'Learner',studentEmail:`student${number}@example.com`,
+    parentFirstName:'Parent',parentEmail:`parent${number}@example.com`,joinCode,agreed:true});
+  try{
+    let ready=false;
+    for(let i=0;i<40;i++){
+      try{await request('/login',{username:'Anna',password:'wrong'});ready=true;break;}
+      catch{await new Promise(resolve=>setTimeout(resolve,75));}
+    }
+    assert.ok(ready);
+    assert.equal((await request('/request-access',form(1,'incorrect'))).status,400);
+    assert.equal((await request('/request-access',form(1))).status,200);
+    assert.equal((await request('/request-access',form(2))).status,200);
+    const messages=readFileSync(mailFile,'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(messages.length,4);
+    const loginFrom=message=>({username:message.text.match(/Username: ([^\n]+)/)[1],
+      password:message.text.match(/Password: ([^\n]+)/)[1]});
+    const [studentA,parentA,studentB,parentB]=await Promise.all(messages.map(message=>request('/login',loginFrom(message))));
+    assert.ok([studentA,parentA,studentB,parentB].every(login=>login.status===200));
+    assert.equal(studentA.data.accountId,parentA.data.accountId);
+    assert.equal(studentB.data.accountId,parentB.data.accountId);
+    assert.notEqual(studentA.data.accountId,studentB.data.accountId);
+    const progress=await request('/progress',{records:{36:{stage:2,due:Date.now()}},beds:Array(8).fill(null)},studentA.data.token);
+    assert.equal(progress.status,200);
+    const studentBProgress=await request('/progress',{records:{},beds:Array(8).fill(null)},studentB.data.token);
+    assert.equal(studentBProgress.status,200);
+    assert.equal(studentBProgress.data.records[36],undefined);
+    assert.equal((await request('/report',{},parentA.data.token)).data.records[36].stage,2);
+    assert.equal((await request('/report',{},parentB.data.token)).data.records[36],undefined);
+    assert.equal((await request('/report',{},studentA.data.token)).status,403);
+    assert.equal((await request('/progress',{records:{},beds:[]},parentA.data.token)).status,403);
+    assert.equal((await request('/guest-progress',{browserKey:'x',usage:[]})).status,401);
+    assert.equal(JSON.parse(readFileSync(join(directory,'progress.json'),'utf8')).records[0].stage,3);
+  }finally{
+    child.kill();
+    rmSync(directory,{recursive:true,force:true});
+  }
+});

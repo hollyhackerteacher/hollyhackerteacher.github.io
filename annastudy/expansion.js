@@ -355,4 +355,4 @@ function matchingGame(id){
   focusTitle();
 }
 // The expansion loads after the original script, so redraw the current view once.
-if(!parentView){backfillMasteryAwards();home();}
+if(!parentView){if(sessionToken && accountId){backfillMasteryAwards();home();}else openAccount();}

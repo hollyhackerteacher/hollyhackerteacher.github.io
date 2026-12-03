@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isIP } from 'node:net';
+import nodemailer from 'nodemailer';
 
 const password = process.env.ANNASTUDY_PASSWORD;
 const directory = process.env.ANNASTUDY_DATA;
@@ -32,14 +34,62 @@ function guestBrowser(token) {
 let state = {records:{},beds:Array(8).fill(null),extras:{}};
 try { state = JSON.parse(readFileSync(file,'utf8')); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
+const studentsDirectory=join(directory,'students');
+mkdirSync(studentsDirectory,{recursive:true,mode:0o700});
+const accountsFile=join(directory,'accounts.json');
+let accounts={users:{},students:{}};
+try { accounts=JSON.parse(readFileSync(accountsFile,'utf8')); }
+catch (error) { if(error.code!=='ENOENT') throw error; }
+const joinCode=process.env.ANNASTUDY_JOIN_CODE?.trim().toLowerCase() || '';
+const smtpUser=process.env.ANNASTUDY_SMTP_USER || '';
+const smtpPassword=process.env.ANNASTUDY_SMTP_PASSWORD || '';
+const smtpPort=Number(process.env.ANNASTUDY_SMTP_PORT || 587);
+const mailer=smtpUser && smtpPassword ? nodemailer.createTransport({
+  host:process.env.ANNASTUDY_SMTP_HOST || 'smtp.gmail.com',
+  port:smtpPort,secure:smtpPort===465,requireTLS:smtpPort!==465,
+  connectionTimeout:10000,greetingTimeout:10000,socketTimeout:20000,
+  auth:{user:smtpUser,pass:smtpPassword}
+}) : null;
+const testMailFile=process.env.NODE_ENV==='test' ? process.env.ANNASTUDY_TEST_MAIL_FILE : '';
+const outbound=testMailFile ? {sendMail:async message=>{
+  writeFileSync(testMailFile,JSON.stringify(message)+'\n',{flag:'a',mode:0o600});
+}} : mailer;
+const studentFile=id=>id==='anna'?file:join(studentsDirectory,id+'.json');
+function studentState(id){
+  if(id==='anna')return state;
+  try{return JSON.parse(readFileSync(studentFile(id),'utf8'));}
+  catch(error){if(error.code==='ENOENT')return {records:{},beds:Array(8).fill(null),extras:{}};throw error;}
+}
+function saveAccounts(){
+  writeFileSync(accountsFile+'.tmp',JSON.stringify(accounts),{mode:0o600});
+  renameSync(accountsFile+'.tmp',accountsFile);
+}
+function passwordHash(value,saltValue){return scryptSync(value,Buffer.from(saltValue,'hex'),32).toString('hex');}
+function safeEqual(a,b){const x=Buffer.from(a,'hex'),y=Buffer.from(b,'hex');return x.length===y.length && timingSafeEqual(x,y);}
+function emailAddress(value){return typeof value==='string' && value.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())?value.trim().toLowerCase():'';}
+function displayName(value){return typeof value==='string' && /^[\p{L}\p{M} .'-]{1,40}$/u.test(value.trim())?value.trim():'';}
+function createCredentials(role,id,email){
+  const username=role+'-'+randomBytes(5).toString('hex');
+  const secret=randomBytes(18).toString('base64url');
+  const accountSalt=randomBytes(16).toString('hex');
+  return {username,secret,stored:{role,studentId:id,email,salt:accountSalt,hash:passwordHash(secret,accountSalt)}};
+}
+function clientAddress(req){
+  const forwarded=req.socket.remoteAddress==='127.0.0.1' || req.socket.remoteAddress==='::1' ?
+    String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
+  return isIP(forwarded) ? forwarded : req.socket.remoteAddress;
+}
 
 const sessions = new Map();
 const failed = new Map();
+const requests = new Map();
+const pendingEmails = new Set();
 const windowMs = 15*60*1000;
 const expiresIn = 12*60*60*1000;
 function sweep(now) {
   for (const [token,session] of sessions) if (session.expiry<=now) sessions.delete(token);
   for (const [ip,record] of failed) if (record.until<=now) failed.delete(ip);
+  for (const [ip,record] of requests) if (record.until<=now) requests.delete(ip);
 }
 
 async function readJson(req) {
@@ -53,7 +103,7 @@ async function readJson(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function mergeProgress(input, now, browser='', guest=false) {
+function mergeProgress(input, now, browser='', guest=false, state=studentState('anna')) {
   if (!input || !input.records || !Array.isArray(input.beds)) throw new TypeError('Invalid progress');
   const records = {...state.records};
   for (let i=0; i<512; i++) {
@@ -158,10 +208,11 @@ function mergeProgress(input, now, browser='', guest=false) {
   return {updated:{records,beds,extras,activity:[...activity.values()].sort((a,b)=>a.finished-b.finished).slice(-1000)},acknowledged,usageAcknowledged};
 }
 
-function saveProgress(updated) {
-  writeFileSync(file+'.tmp',JSON.stringify(updated),{mode:0o600});
-  renameSync(file+'.tmp',file);
-  state=updated;
+function saveProgress(updated,id='anna') {
+  const target=studentFile(id);
+  writeFileSync(target+'.tmp',JSON.stringify(updated),{mode:0o600});
+  renameSync(target+'.tmp',target);
+  if(id==='anna')state=updated;
 }
 
 createServer(async (req,res) => {
@@ -180,49 +231,90 @@ createServer(async (req,res) => {
   const now = Date.now();
   sweep(now);
   try {
+    if (req.url==='/request-access' && req.method==='POST') {
+      if(!joinCode || !outbound)return send(503,{error:'New account requests are temporarily unavailable.'});
+      const ip=clientAddress(req);
+      const limit=requests.get(ip)||{tries:0,until:now+windowMs};
+      if(limit.tries>=5)return send(429,{error:'Too many requests. Please try again later.'});
+      limit.tries++;requests.set(ip,limit);
+      const input=await readJson(req);
+      const firstName=displayName(input?.studentFirstName);
+      const parentFirstName=displayName(input?.parentFirstName);
+      const studentEmail=emailAddress(input?.studentEmail);
+      const parentEmail=emailAddress(input?.parentEmail);
+      const supplied=typeof input?.joinCode==='string'?input.joinCode.trim().toLowerCase():'';
+      const codeValid=supplied.length===joinCode.length && timingSafeEqual(Buffer.from(supplied),Buffer.from(joinCode));
+      if(!firstName || !parentFirstName || !studentEmail || !parentEmail ||
+        !codeValid || input?.agreed!==true)
+        return send(400,{error:'Check every field, the agreement, and the class join code.'});
+      if(pendingEmails.has(studentEmail) || Object.values(accounts.users).some(user=>user.role==='student' && user.email===studentEmail))
+        return send(409,{error:'A student account already uses this email address. Email davidbowmanbyu@gmail.com for help.'});
+      pendingEmails.add(studentEmail);
+      const id=randomBytes(16).toString('hex');
+      const student=createCredentials('student',id,studentEmail);
+      const parent=createCredentials('parent',id,parentEmail);
+      const link='https://www.fireboltservices.com/annastudy/';
+      const parentLink=link+'?parent';
+      try{
+        await outbound.verify?.();
+        await outbound.sendMail({from:smtpUser || 'test@example.com',to:studentEmail,subject:'Your Apothecary study login',
+          text:`Hi ${firstName},\n\nYour Apothecary study account is ready.\n\nGame: ${link}\nUsername: ${student.username}\nPassword: ${student.secret}\n\nPlease keep this login private. Questions or feature requests: davidbowmanbyu@gmail.com\n`});
+        await outbound.sendMail({from:smtpUser || 'test@example.com',to:parentEmail,subject:'Your Apothecary parent login',
+          text:`Hi ${parentFirstName},\n\nYour parent dashboard is ready for ${firstName}'s Apothecary study account.\n\nDashboard: ${parentLink}\nUsername: ${parent.username}\nPassword: ${parent.secret}\n\nThis dashboard shows only the linked student's activity. Questions or feature requests: davidbowmanbyu@gmail.com\n`});
+        accounts.users[student.username]=student.stored;
+        accounts.users[parent.username]=parent.stored;
+        accounts.students[id]={studentUsername:student.username,parentUsername:parent.username};
+        saveAccounts();
+        saveProgress({records:{},beds:Array(8).fill(null),extras:{}},id);
+        return send(200,{message:'Request received. Watch both email inboxes for the student and parent logins.'});
+      }catch(error){
+        console.error('AnnaStudy login delivery failed:',error.code || error.name);
+        return send(503,{error:'Login emails could not be completed. Please email davidbowmanbyu@gmail.com for help. An earlier email from this attempt may not be active.'});
+      }finally{pendingEmails.delete(studentEmail);}
+    }
     if (req.url==='/login' && req.method==='POST') {
       const login = await readJson(req);
-      const ip = req.socket.remoteAddress;
+      const ip = clientAddress(req);
       const limit = failed.get(ip) || {tries:0,until:now+windowMs};
       if (limit.tries>=10) return send(429,{error:'Too many attempts. Try again later.'});
       const supplied = typeof login?.password==='string' ? login.password : '';
       const username=login?.username;
       const verifier = Object.hasOwn(verifiers,username) ? verifiers[username] : null;
-      if (!verifier || !timingSafeEqual(scryptSync(supplied,salt,32),verifier)) {
+      const registered=Object.hasOwn(accounts.users,username)?accounts.users[username]:null;
+      const valid=supplied.length>0 && supplied.length<=200 && (verifier ? timingSafeEqual(scryptSync(supplied,salt,32),verifier) :
+        registered ? safeEqual(passwordHash(supplied,registered.salt),registered.hash) : false);
+      if (!valid) {
         limit.tries++;
         failed.set(ip,limit);
         return send(401,{error:'Username or password is incorrect.'});
       }
       failed.delete(ip);
       const token = randomBytes(32).toString('base64url');
-      sessions.set(token,{expiry:now+expiresIn,username});
-      return send(200,username==='Anna' ? {token,browserKey:guestBrowser(login.browserKey) ? login.browserKey : issueGuestToken()} : {token});
+      const role=registered?.role || (username==='parent'?'parent':'student');
+      const studentId=registered?.studentId || 'anna';
+      sessions.set(token,{expiry:now+expiresIn,username,role,studentId});
+      return send(200,username==='Anna' ? {token,accountId:'anna',browserKey:guestBrowser(login.browserKey) ? login.browserKey : issueGuestToken()} : {token,accountId:studentId,role});
     }
     const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     const session = sessions.get(token);
-    if (req.url==='/guest-progress' && req.method==='POST') {
-      const input=await readJson(req);
-      const browser=guestBrowser(input?.browserKey);
-      if (!browser) return send(401,{error:'Sign in once to enable guest sync on this browser.'});
-      const {updated,usageAcknowledged}=mergeProgress({records:{},beds:[],usage:input.usage},now,browser,true);
-      saveProgress(updated);
-      return send(200,{usageAcknowledged});
-    }
     if (!session) return send(401,{error:'Sign in to sync progress.'});
     if (req.url==='/login' && req.method==='DELETE') {
       sessions.delete(token);
       return send(204);
     }
     if (req.url==='/report' && req.method==='POST') {
-      if (session.username!=='parent') return send(403,{error:'Parent access required.'});
-      return send(200,{records:state.records,activity:state.activity || [],extras:state.extras || {}});
+      if (session.role!=='parent') return send(403,{error:'Parent access required.'});
+      const owned=studentState(session.studentId);
+      return send(200,{records:owned.records,activity:owned.activity || [],extras:owned.extras || {}});
     }
     if (req.url==='/progress' && req.method==='POST') {
-      if (session.username!=='Anna') return send(403,{error:'Student access required.'});
+      if (session.role!=='student') return send(403,{error:'Student access required.'});
       const input=await readJson(req);
-      const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,guestBrowser(input?.browserKey));
-      saveProgress(updated);
-      return send(200,{records:state.records,beds:state.beds,extras:state.extras,acknowledged,usageAcknowledged});
+      const studentId=session.studentId;
+      const browser=studentId==='anna'?guestBrowser(input?.browserKey):'';
+      const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,browser,false,studentState(studentId));
+      saveProgress(updated,studentId);
+      return send(200,{records:updated.records,beds:updated.beds,extras:updated.extras,acknowledged,usageAcknowledged});
     }
     send(404,{error:'Unknown endpoint.'});
   } catch (error) {

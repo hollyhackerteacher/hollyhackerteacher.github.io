@@ -15,12 +15,12 @@ header .wrap{display:flex;justify-content:space-between;align-items:center;gap:1
 h1,h2,h3{font-family:Georgia,serif;line-height:1.13;margin:0}h1{font-size:clamp(2rem,7vw,3.6rem)}h2{font-size:clamp(1.6rem,5vw,2.35rem)}h3{font-size:1.35rem}
 button,input{font:inherit}button{cursor:pointer;border:1px solid #a9b6a7;border-radius:.65rem;background:#fffef8;color:var(--ink);padding:.65rem 1rem;min-height:44px}button:hover{background:#edf3e9}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #a7610c;outline-offset:3px}
 button.primary{background:var(--green);color:white;border-color:var(--green);font-weight:650}button.primary:hover{background:#32624f}button:disabled{cursor:default;opacity:.75}
-main{padding-block:1.6rem 3rem}.hero{display:flex;align-items:center;gap:1.4rem;color:#fff9e8;border-radius:1.25rem;padding:clamp(1.25rem,5vw,2.6rem);background:radial-gradient(ellipse at right top,#496a51,transparent 65%),#1d362b;border:1px solid #40614c}.hero p{margin:.7rem 0 0;color:#f2ead6}.crest{display:grid;place-items:center;flex:none;width:clamp(62px,15vw,115px);aspect-ratio:1;border:2px solid #efc977;border-radius:50%;background:#ffffff12;font-size:clamp(2rem,8vw,4.3rem)}
+main{padding-block:1.6rem 3rem}.quest-heading{display:flex;align-items:center;gap:clamp(.75rem,3vw,1.4rem);margin-top:1.35rem;padding:clamp(.85rem,4vw,1.75rem);background:#f5e4c6;color:#1c3028;border:1px solid #a58a5a;border-radius:1rem}.quest-heading h2{color:#1c3028}.quest-heading p{margin:.65rem 0 0;color:#34463c}.crest{display:grid;place-items:center;flex:none;width:clamp(62px,15vw,115px);aspect-ratio:1;border:2px solid #efc977;border-radius:50%;background:#ffffff12;font-size:clamp(2rem,8vw,4.3rem)}
 section,.panel{margin-top:1.35rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:.85rem;margin-top:.85rem}
 .card,.panel{background:var(--paper);border:1px solid #d4c8af;border-radius:1rem;padding:1.15rem}.card{display:flex;flex-direction:column;align-items:flex-start}.card p{color:var(--muted);margin:.55rem 0}.card button{margin-top:auto}.tag{color:#f4d899;font-size:.9rem}.status{font-weight:650;text-align:right}.muted{color:var(--muted)}.row{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem}.spread{justify-content:space-between}
 .answers{display:grid;gap:.6rem;margin:1rem 0}.answers button{text-align:left}.answers .correct{background:#d9edda;border-color:#527a55}.answers .wrong{background:#fae1d9;border-color:#a05b44}
 input{width:min(100%,29rem);border:1px solid #778e80;border-radius:.5rem;padding:.65rem;background:white;color:var(--ink)}form label{display:block;margin-bottom:.45rem}#feedback{font-weight:650}.good{color:#245a3e}.bad{color:#8a3923}progress{width:100%;height:.8rem;accent-color:#437457}summary{cursor:pointer;font-weight:650}details+details{margin-top:.65rem}footer{margin-top:1.2rem;color:var(--muted);font-size:.9rem}
-@media(max-width:450px){.hero{gap:.85rem}.card,.panel{padding:1rem}}[hidden]{display:none!important}
+@media(max-width:450px){.card,.panel{padding:1rem}}[hidden]{display:none!important}
 .world-panel{padding:0;overflow:hidden;background:#192f30;color:#fff4d7;border-color:#4b6559}
 .world-header,.world-footer{padding:.75rem 1rem}.world-header h2{font-size:clamp(1.4rem,5vw,2.1rem)}
 .world-footer{display:grid;gap:.55rem;grid-template-columns:1fr auto;align-items:center}.world-footer p{margin:0;color:#f6e1b7}
@@ -39,8 +39,8 @@ input{width:min(100%,29rem);border:1px solid #778e80;border-radius:.5rem;padding
 .world-header,.world-footer{color:#fffaeb}.garden-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr))}
 #quest-shortcuts{padding:.5rem 0}.readable-hint{max-width:52ch}
 @media(max-width:400px){.garden-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wrap{width:calc(100% - 1rem)}header .wrap{flex-wrap:wrap}}
-.panel.hero{background:radial-gradient(ellipse at right top,#496a51,transparent 65%),#1d362b}
-.hero>div:last-child{min-width:0;overflow-wrap:anywhere}.hero :is(h2,p){text-shadow:0 1px 2px #13251c}
+.quest-heading>div:last-child{min-width:0;overflow-wrap:anywhere}
+.answers button:disabled{opacity:1}
 .garden-orders{display:grid;gap:.55rem;margin:1rem 0}.garden-orders details{padding:.65rem .8rem;background:#f3e5d1;border-radius:.65rem}.garden-orders details+details{margin:0}.garden-orders h3{margin-bottom:.3rem}
 </style>
 </head>
@@ -209,7 +209,7 @@ function quest(i) {
   const [title, icon, story] = quests[i];
   const group = drugs.filter(d => d.quest === i);
   const nameClues = !group.length;
-  main.innerHTML = `<button id="back">← Quest map</button><div class="hero panel"><div class="crest" aria-hidden="true">${icon}</div><div><h2>${title}</h2><p>${story}</p></div></div>
+  main.innerHTML = `<button id="back">← Quest map</button><div class="quest-heading"><div class="crest" aria-hidden="true">${icon}</div><div><h2>${title}</h2><p>${story}</p></div></div>
     <section class="panel">${mentorNote(nameClues ? 'Decode the name clues, then bring your answers back to me.' : story+' Review the labels, then I’ll check your work.') }<h3>Study the shelf</h3><p class="muted">Open a label to study it before the challenge.</p>
     ${nameClues ? clues.map(([stem, cls, examples]) => `<details><summary>${stem}</summary><p>${cls} · ${examples}</p></details>`).join('') :
     group.map(d => `<details><summary>${esc(d.brands[0])}</summary><p><strong>${esc(d.generic)}</strong><br>${esc(d.category)} · ${esc(d.schedule)}<br>${esc(d.form)}</p>

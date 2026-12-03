@@ -9,7 +9,7 @@ if (!password || !directory) throw new Error('Set ANNASTUDY_PASSWORD and ANNASTU
 const salt = randomBytes(16);
 const verifiers = {Anna:scryptSync(password, salt, 32)};
 if (process.env.ANNASTUDY_PARENT_PASSWORD) verifiers.parent=scryptSync(process.env.ANNASTUDY_PARENT_PASSWORD,salt,32);
-const activityModes = ['names','review','facts','clues','cases','definitions','boss'];
+const activityModes = ['names','review','facts','clues','cases','definitions','boss','flashcards','garden'];
 const origin = 'https://www.fireboltservices.com';
 mkdirSync(directory, {recursive:true,mode:0o700});
 const file = join(directory,'progress.json');
@@ -29,7 +29,7 @@ function guestBrowser(token) {
   const [id,signature]=token.split('.');
   return timingSafeEqual(Buffer.from(signature,'hex'),Buffer.from(guestSignature(id),'hex')) ? 'Browser '+id.slice(0,8).toUpperCase() : '';
 }
-let state = {records:{},beds:Array(8).fill(null)};
+let state = {records:{},beds:Array(8).fill(null),extras:{}};
 try { state = JSON.parse(readFileSync(file,'utf8')); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
 
@@ -47,7 +47,7 @@ async function readJson(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 32768) throw new RangeError('Body too large');
+    if (size > 1048576) throw new RangeError('Body too large');
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -56,7 +56,7 @@ async function readJson(req) {
 function mergeProgress(input, now, browser='', guest=false) {
   if (!input || !input.records || !Array.isArray(input.beds)) throw new TypeError('Invalid progress');
   const records = {...state.records};
-  for (let i=0; i<36; i++) {
+  for (let i=0; i<512; i++) {
     const item = input.records[i];
     if (!Number.isInteger(item?.stage) || item.stage<1 || item.stage>3 ||
         !Number.isSafeInteger(item.due) || item.due<0 || item.due>now+4*86400000) continue;
@@ -83,7 +83,7 @@ function mergeProgress(input, now, browser='', guest=false) {
   for (const [event,isUsage] of incoming) {
     if (!event || typeof event.id !== 'string' || !/^[a-f0-9-]{36}$/.test(event.id) ||
         !activityModes.includes(event.mode) || !Number.isSafeInteger(event.finished) || event.finished<=0 ||
-        event.finished>now+60000 || !Array.isArray(event.areas) || event.areas.length!==11 ||
+        event.finished>now+60000 || !Array.isArray(event.areas) || event.areas.length<11 || event.areas.length>32 ||
         !event.areas.every(pair=>Array.isArray(pair) && pair.length===2 && pair.every(Number.isInteger) &&
           pair[0]>=0 && pair[0]<=pair[1] && pair[1]<=51)) continue;
     const count=event.areas.reduce((sum,pair)=>sum+pair[1],0);
@@ -101,12 +101,61 @@ function mergeProgress(input, now, browser='', guest=false) {
     if (guest && previous?.browser && previous.browser!==browser) continue;
     if (!Number.isInteger(previous?.answers) || (!previous.completed && (
       event.answers>previous.answers || (event.answers===previous.answers && event.completed)))) {
-      activity.set(event.id,{...summary,answers:event.answers,seconds:event.seconds,completed:event.completed,
+      const missed=Array.isArray(event.missed)?event.missed.slice(0,50).filter(item=>item &&
+        Number.isInteger(item.drugId) && item.drugId>=0 && item.drugId<512 &&
+        typeof item.prompt==='string' && item.prompt.length<=250 &&
+        typeof item.correct==='string' && item.correct.length<=150):[];
+      const config=event.mode==='boss' && event.config && Array.isArray(event.config.villages) &&
+        event.config.villages.every(id=>Number.isInteger(id)&&(id===0||id>=10&&id<16)) &&
+        [10,20,30,50].includes(event.config.count) ?
+        {villages:event.config.villages.slice(0,7),count:event.config.count,
+          difficulty:String(event.config.difficulty||'standard').slice(0,20),
+          selection:String(event.config.selection||'mixed').slice(0,20)}:null;
+      activity.set(event.id,{...summary,answers:event.answers,seconds:event.seconds,completed:event.completed,missed,config,
         browser:browser || previous?.browser || '', guest:guest || previous?.guest===true});
     }
     usageAcknowledged.push(event.id);
   }
-  return {updated:{records,beds,activity:[...activity.values()].sort((a,b)=>a.finished-b.finished).slice(-1000)},acknowledged,usageAcknowledged};
+  const oldExtras=state.extras && typeof state.extras==='object' ? state.extras : {};
+  const incomingExtras=input.extras && typeof input.extras==='object' && !guest ? input.extras : {};
+  const mergeById=(a,b)=>[...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])]
+    .filter(item=>item && typeof item.id==='string' && item.id.length<100)
+    .filter((item,index,array)=>array.findIndex(other=>other.id===item.id)===index).slice(-2000);
+  const awards=mergeById(oldExtras.awards,incomingExtras.awards)
+    .filter(item=>Number.isInteger(item.coins) && item.coins>=0 && item.coins<=30);
+  const bossWins=mergeById(oldExtras.bossWins,incomingExtras.bossWins)
+    .filter(item=>typeof item.date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) &&
+      Array.isArray(item.villages) && item.villages.length>=1 && item.villages.length<=7 &&
+      item.villages.every(id=>Number.isInteger(id)&&(id===0||id>=10&&id<16)) &&
+      typeof item.score==='number' && item.score>=0 && item.score<=1);
+  const validDecorations=['lantern','fountain','cottage','tree','path','greenhouse'];
+  const normalized=items=>(Array.isArray(items)?items:[]).map((item,index)=>typeof item==='string'?
+    {id:'legacy-'+index+'-'+item,item}:item).filter(item=>item && typeof item.id==='string' &&
+      item.id.length<100 && validDecorations.includes(item.item));
+  const purchases=mergeById(normalized(oldExtras.purchases),normalized(incomingExtras.purchases)).slice(0,500);
+  const placed=Array.from({length:9},(_,i)=>oldExtras.placed?.[i] || incomingExtras.placed?.[i] || null)
+    .map(id=>validDecorations.includes(id)?id:null);
+  const passed=[...new Set([...(Array.isArray(oldExtras.passed)?oldExtras.passed:[]),...(Array.isArray(incomingExtras.passed)?incomingExtras.passed:[])])]
+    .filter(id=>Number.isInteger(id)&&id>=10&&id<16);
+  const validCostumes=['hat','cloak','staff','satchel','amulet'];
+  const costumeChoices={};
+  for(const id of passed){
+    const choice=oldExtras.costumeChoices?.[id] || incomingExtras.costumeChoices?.[id];
+    if(validCostumes.includes(choice))costumeChoices[id]=choice;
+  }
+  const extras={awards,bossWins,purchases,
+    placed,passed,costumeChoices,
+    equippedCostume:validCostumes.includes(incomingExtras.equippedCostume)?incomingExtras.equippedCostume:(oldExtras.equippedCostume||''),
+    equippedCompanion:['dragon','fox','owl'].includes(incomingExtras.equippedCompanion)?incomingExtras.equippedCompanion:(oldExtras.equippedCompanion||'')};
+  extras.companionXp={};
+  for(const id of ['dragon','fox','owl'])extras.companionXp[id]=Math.max(
+    Number.isInteger(oldExtras.companionXp?.[id])?oldExtras.companionXp[id]:0,
+    Number.isInteger(incomingExtras.companionXp?.[id])?incomingExtras.companionXp[id]:0);
+  extras.companionDaily={...oldExtras.companionDaily};
+  for(const [id,value] of Object.entries(incomingExtras.companionDaily||{}))if(
+    /^\d{4}-\d{2}-\d{2}-(dragon|fox|owl)$/.test(id) && Number.isInteger(value) && value>=0 && value<=20)
+    extras.companionDaily[id]=Math.max(extras.companionDaily[id]||0,value);
+  return {updated:{records,beds,extras,activity:[...activity.values()].sort((a,b)=>a.finished-b.finished).slice(-1000)},acknowledged,usageAcknowledged};
 }
 
 function saveProgress(updated) {
@@ -166,14 +215,14 @@ createServer(async (req,res) => {
     }
     if (req.url==='/report' && req.method==='POST') {
       if (session.username!=='parent') return send(403,{error:'Parent access required.'});
-      return send(200,{records:state.records,activity:state.activity || []});
+      return send(200,{records:state.records,activity:state.activity || [],extras:state.extras || {}});
     }
     if (req.url==='/progress' && req.method==='POST') {
       if (session.username!=='Anna') return send(403,{error:'Student access required.'});
       const input=await readJson(req);
       const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,guestBrowser(input?.browserKey));
       saveProgress(updated);
-      return send(200,{records:state.records,beds:state.beds,acknowledged,usageAcknowledged});
+      return send(200,{records:state.records,beds:state.beds,extras:state.extras,acknowledged,usageAcknowledged});
     }
     send(404,{error:'Unknown endpoint.'});
   } catch (error) {

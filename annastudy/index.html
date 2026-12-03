@@ -44,12 +44,15 @@ input{width:min(100%,29rem);border:1px solid #778e80;border-radius:.5rem;padding
 .garden-orders{display:grid;gap:.55rem;margin:1rem 0}.garden-orders details{padding:.65rem .8rem;background:#f3e5d1;border-radius:.65rem}.garden-orders details+details{margin:0}.garden-orders h3{margin-bottom:.3rem}
 textarea{display:block;width:min(100%,42rem);font:inherit;color:var(--ink);background:#fff;border:1px solid #778e80;border-radius:.5rem;padding:.65rem;resize:vertical;margin-top:.35rem}textarea:focus-visible{outline:3px solid #a7610c;outline-offset:3px}
 .report-table{overflow-x:auto;margin:.7rem 0 1rem}.report-table table{width:100%;border-collapse:collapse}.report-table th,.report-table td{text-align:left;padding:.45rem .55rem;border-bottom:1px solid #d4c8af}.report-table:focus-visible{outline:3px solid #a7610c;outline-offset:3px}
+.village-map{border:2px solid #a8844c;background:#fff8e6}.village-card{border-top:6px solid var(--village-color)}.village-hero{border-top:8px solid var(--village-color)}.avatar-display{font-size:2rem}.avatar-large{font-size:4rem;padding:1rem;background:#f3e5d1;border-radius:1rem;width:max-content;margin:.75rem 0}.check-row{display:inline-flex;align-items:center;gap:.4rem;margin:.35rem 1rem .35rem 0}.check-row input,#weak-only{width:auto;min-height:0}fieldset{border:1px solid #b9ac95;border-radius:.6rem;margin:1rem 0;padding:.75rem}.flashcard{padding:1.5rem;margin:1rem 0;background:#e9e1fa;border:2px solid #9b82b8;border-radius:1rem;min-height:170px}.flashcard h3{font-size:1.7rem}.coin-badge{font-size:1.3rem;background:#f6dd9e;border-radius:2rem;padding:.45rem .8rem}.resource-row{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0}.resource-row span{background:#e4efda;border-radius:1rem;padding:.35rem .7rem}.daily-board{border:2px solid #bd9b55;background:#fff2cc;border-radius:.85rem;padding:1rem;margin:1rem 0}.plant-collection{display:grid;grid-template-columns:repeat(auto-fill,minmax(95px,1fr));gap:.45rem;margin:1rem 0}.plant-token{min-height:110px;padding:.4rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem}.plant-token span{font-size:1.7rem}.plant-token small{line-height:1.2}.stage-3{background:#f8e3f2;border-color:#bd74a8}.decor-grid{display:grid;grid-template-columns:repeat(3,70px);gap:.4rem;margin:1rem 0}.decor-grid button{height:70px;font-size:2rem;background:#e4efda}.match-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;margin:1rem 0}.match-grid button.selected{background:#e9d2ff;border-color:#7c56a0}.match-grid button.matched{background:#d8ecd0;border-color:#4f8446}
+.garden-scene{position:relative;overflow:hidden;border:3px solid #477457;border-radius:1rem;margin:1rem 0;padding:1rem;background:linear-gradient(#b8dce5 0 48%,#8bba76 48% 57%,#447b4e 57%);color:#fff9dc;text-shadow:0 2px 2px #24513c;min-height:220px}.garden-sky{font-size:1.5rem;display:flex;justify-content:space-between}.garden-sky span{color:#fff7a6}.garden-showcase{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin:.9rem 0 .5rem}.garden-showcase button{background:#f9f0d2;border:3px solid #977048;border-radius:.7rem;display:grid;justify-items:center;padding:.35rem;min-width:0;min-height:88px;color:#244438;text-shadow:none}.garden-showcase button span{font-size:2rem}.garden-showcase button small{overflow-wrap:anywhere}.garden-scene p{margin:.3rem 0 0;font-weight:700}.decor-grid{width:min(100%,550px);grid-template-columns:repeat(3,minmax(0,1fr));padding:.9rem;border:3px solid #517657;border-radius:1rem;background:linear-gradient(140deg,#79aa6c,#447b53)}.decor-grid button{height:100px;background:#dce8ad;border:3px solid #9a7a53;box-shadow:inset 0 0 0 3px #f7e7a9}.decor-grid button:hover{background:#f3e7ad}@media(max-width:550px){.garden-showcase{grid-template-columns:repeat(2,minmax(0,1fr))}.decor-grid button{height:76px}}
 </style>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to game</a>
-<header><div class="wrap"><div><h1 class="game-title">Apothecary Quest</h1><div class="tag">Anti-infectives unit</div></div><div class="row"><div id="rank" class="status"></div><button id="account" hidden>Sign in</button><button id="logout" hidden>Log out</button></div></div></header>
+<header><div class="wrap"><div><h1 class="game-title">Apothecary Quest</h1><div class="tag">A pharmacy study adventure</div></div><div class="row"><div id="rank" class="status"></div><button id="account" hidden>Sign in</button><button id="logout" hidden>Log out</button></div></div></header>
 <main class="wrap" id="main" tabindex="-1"></main>
+<script src="./teacher-data.js"></script>
 <script>
 'use strict';
 const quests = [
@@ -133,9 +136,13 @@ const clues = [
   ['-vir','Antiviral','Acyclovir, oseltamivir'],
   ['-azole','Antifungal','Fluconazole, ketoconazole']
 ];
+quests.push(...teacherSets.map(set=>[set.name,set.icon,'Study the teacher’s '+set.label+' list.']));
 const drugs = rows.map(([quest, names, generic, category], id) => ({
   quest, brands:names.split('|'), generic, category, id, form:forms[id], schedule:schedules[id] || 'Legend', note:notes[id]
-}));
+})).concat(teacherSets.flatMap((set,village)=>set.drugs.map((drug,index)=>({
+  ...drug, brands:drug.brands, id:36+set.offset+index, quest:10+village, village:10+village,
+  source:drug.source, section:drug.section, schedule:drug.schedule||'Schedule not transcribed', form:drug.form||'See teacher sheet'
+}))));
 const key = 'apothecary-quest-v1';
 const activityKey = 'apothecary-pending-activity-v1';
 const parentView = new URLSearchParams(location.search).has('parent');
@@ -158,7 +165,9 @@ function saveUsage() {
 function recordUsage(completed=false) {
   if (!round.id || !round.answers) return;
   const snapshot={id:round.id,mode,finished:Date.now(),areas:round.activity.map(pair=>[...pair]),
-    answers:round.answers,seconds:Math.round(round.activeMs/1000),completed};
+    answers:round.answers,seconds:Math.round(round.activeMs/1000),completed,
+    missed:(round.missed||[]).slice(0,50),
+    config:round.bossConfig||null};
   pendingUsage=pendingUsage.filter(event=>event.id!==snapshot.id);
   pendingUsage.push(snapshot);
   pendingUsage=pendingUsage.slice(-1000);
@@ -287,8 +296,8 @@ function makeQuestion(drug, index, kind=mode) {
   const {brands, generic, category, form} = drug;
   const brand = brands[Math.floor(Math.random() * brands.length)];
   if (kind === 'facts') {
-    if ((index + round.factOffset) % 2 === 1) {
-      return {prompt:'Which dosage forms are listed for '+generic+'?',correct:[form],pool:forms};
+    if (form && form!=='See teacher sheet' && (index + round.factOffset) % 2 === 1) {
+      return {prompt:'Which dosage forms are listed for '+generic+'?',correct:[form],pool:drugs.map(d=>d.form).filter(Boolean)};
     }
     return {prompt:'What drug class does '+generic+' belong to?',correct:[category],pool:drugs.map(d=>d.category)};
   }
@@ -324,10 +333,19 @@ function next() {
   round.questionShown=performance.now();
   if (mode === 'definitions') return showDefinition();
   const {prompt, correct, pool} = current;
-  const distractors = mix([...new Set(pool)].filter(value => !correct.includes(value))).slice(0,3);
+  let candidates=[...new Set(pool)].filter(value=>!correct.includes(value));
+  if(mode==='boss' && round.bossConfig?.difficulty==='expert' && current.drug){
+    const peers=drugs.filter(d=>d.category===current.drug.category && d.id!==current.drug.id);
+    const peerAnswers=prompt.startsWith('Which listed brand')?peers.flatMap(d=>d.brands):
+      prompt.startsWith('Choose the generic')?peers.map(d=>d.generic):[];
+    const similar=mix([...new Set(peerAnswers)].filter(value=>!correct.includes(value)));
+    candidates=[...similar,...mix(candidates.filter(value=>!similar.includes(value)))];
+  }
+  const distractors=(mode==='boss'&&round.bossConfig?.difficulty==='expert'?candidates:mix(candidates))
+    .slice(0,mode==='boss'&&round.bossConfig?.difficulty==='easy'?1:3);
   const options = mix([correct[0],...distractors]);
   main.innerHTML = `<button id="back">← ${mode==='boss'?'Leave test':'Leave round'}</button><section class="panel"><p class="muted">${esc(round.title)} · ${queue.length+1} left</p>
-    <h2>${esc(prompt)}</h2>${mode==='cases'?'<p class="muted">Fictional pharmacy case for study practice.</p>':''}<div class="answers">${options.map((value,i)=>`<button data-answer="${i}">${esc(value)}</button>`).join('')}</div>
+    <h2>${esc(prompt)}</h2>${mode==='cases'?'<p class="muted">Fictional pharmacy case for study practice.</p>':''}${mode==='boss'&&round.bossConfig?.difficulty==='easy'&&current.drug?'<p class="muted">Hint: '+esc(current.drug.section||current.drug.category)+'</p>':''}<div class="answers">${options.map((value,i)=>`<button data-answer="${i}">${esc(value)}</button>`).join('')}</div>
     <p id="feedback" role="status"></p><button class="primary" id="next" hidden>${queue.length ? 'Next question' : 'See results'}</button></section>`;
   document.querySelector('#back').onclick = () => mode==='boss' ? bossDesk() : round.questIndex === undefined ? home() : quest(round.questIndex);
   document.querySelector('#next').onclick = next;
@@ -377,6 +395,7 @@ function answer(value, clicked) {
   recordAttempt();
   if (mode === 'boss') {
     round.results.push({question:current,value,good});
+    if(!good)(round.missed ||= []).push({drugId:current.drug?.id,prompt:current.prompt,correct:current.correct[0]});
     countAnswer(good);
     recordUsage();
     if (good) right++;
@@ -391,6 +410,7 @@ function answer(value, clicked) {
       if (mode === 'names' || mode === 'review') advance(current.drug.id);
     } else {
       misses++;
+      (round.missed ||= []).push({drugId:current.drug?.id,prompt:current.prompt,correct:current.correct[0]});
       queue.splice(Math.min(3,queue.length),0,current);
     }
   }
@@ -685,7 +705,7 @@ async function syncProgress() {
   const sentUsage=pendingUsage.slice(0,15);
   try {
     const response = sentToken
-      ? await api('/progress',{records,beds:sentBeds,activity:[...pendingActivity,...sentUsage.filter(event=>event.completed)].slice(0,30),usage:sentUsage,browserKey:sentBrowser})
+      ? await api('/progress',{records,beds:sentBeds,extras,activity:pendingActivity.slice(0,30),usage:sentUsage,browserKey:sentBrowser})
       : await api('/guest-progress',{browserKey:sentBrowser,usage:sentUsage});
     if (sessionToken!==sentToken || browserKey!==sentBrowser) return;
     if (!sentToken) {
@@ -724,6 +744,8 @@ async function syncProgress() {
           (incoming.stage===local.stage && incoming.due>local.due))) records[id]=incoming;
     }
     acknowledgeUsage(cloud,sentUsage);
+    if(cloud.extras)mergeCloudExtras(cloud.extras);
+    backfillMasteryAwards();
     const changed = sentBeds.some((bed,i)=>bed && (bed.type!==cloud.beds[i]?.type || bed.planted!==cloud.beds[i]?.planted));
     beds = beds.map((bed,i)=>bed!==sentBeds[i] ? bed : cloud.beds[i]);
     localStorage.setItem(key,JSON.stringify(records));
@@ -740,7 +762,7 @@ async function syncProgress() {
     const status = document.querySelector('#sync-status');
     if (status) status.textContent=syncStatus;
     updateBossSyncStatus();
-    if (pendingSync && sessionToken) scheduleSync();
+    if (pendingSync) scheduleSync();
   }
 }
 function acknowledgeUsage(data,sentUsage) {
@@ -749,6 +771,7 @@ function acknowledgeUsage(data,sentUsage) {
   const sent=new Set(sentUsage.filter(event=>acknowledged.has(event.id)));
   pendingUsage=pendingUsage.filter(event=>!sent.has(event));
   saveUsage();
+  if(pendingUsage.length)pendingSync=true;
   if (pendingUsage.length) pendingSync=true;
 }
 function openAccount() {
@@ -1155,8 +1178,8 @@ async function loadParentReport() {
   const answerAttempts=tracked.reduce((sum,event)=>sum+event.answers,0);
   const activeSeconds=tracked.reduce((sum,event)=>sum+event.seconds,0);
   const elapsed=seconds=>seconds<60 ? seconds+' sec' : Math.floor(seconds/60)+' min '+(seconds%60)+' sec';
-  const labels={names:'Name practice',review:'Review',facts:'Drug facts',clues:'Name clues',cases:'Pharmacy cases',definitions:'Explanation self-check',boss:'Boss test'};
-  const aggregate=list=>list.reduce(([right,asked],[good,total])=>[right+good,asked+total],[0,0]);
+  const labels={names:'Name practice',review:'Review',facts:'Drug facts',clues:'Name clues',cases:'Pharmacy cases',definitions:'Explanation self-check',boss:'Boss test',flashcards:'Flashcards',garden:'Garden matching'};
+  const aggregate=list=>list.reduce(([right,asked],pair)=>[right+(pair?.[0]||0),asked+(pair?.[1]||0)],[0,0]);
   const score=([right,asked])=>asked ? right+'/'+asked+' ('+Math.round(right/asked*100)+'%)' : '—';
   const battles=events.filter(event=>event.mode==='boss');
   const finishedBattles=battles.filter(event=>event.completed!==false);
@@ -1170,6 +1193,17 @@ async function loadParentReport() {
   });
   const focus=sections.filter(section=>section.result[1]>0 && section.result[0]<section.result[1])
     .sort((a,b)=>a.result[0]/a.result[1]-b.result[0]/b.result[1]).slice(0,3);
+  const missedByDrug=new Map();
+  for(const event of recent)for(const miss of event.missed||[]){
+    if(!drugs[miss.drugId])continue;
+    const item=missedByDrug.get(miss.drugId)||{count:0,prompts:new Set()};
+    item.count++;item.prompts.add(miss.prompt);missedByDrug.set(miss.drugId,item);
+  }
+  const difficult=[...missedByDrug].sort((a,b)=>b[1].count-a[1].count).slice(0,12);
+  const studentExtras=data.extras||{};
+  const passedVillages=(studentExtras.passed||[]).filter(id=>teacherSets[id-10]);
+  const earned=(studentExtras.awards||[]).reduce((sum,item)=>sum+(item.coins||0),0);
+  const spent=(studentExtras.purchases||[]).reduce((sum,purchase)=>sum+(decorations.find(d=>d.id===(purchase.item||purchase))?.cost||0),0);
   main.innerHTML=`<a href="./">Return to game</a><section class="panel"><div class="row spread"><h2>Anna’s study report</h2><div class="row">
     <button id="report-refresh">Refresh</button><button id="report-logout">Log out</button></div></div>
     <p id="report-status" role="status"></p><ul>
@@ -1178,11 +1212,16 @@ async function loadParentReport() {
     <li><strong>${answerAttempts}</strong> recorded answer attempts (including retries)</li>
     <li><strong>${elapsed(activeSeconds)}</strong> estimated active answering time</li>
     <li>Last completed round: ${completed.length?esc(new Date(completed[0].finished).toLocaleString()):'No completed rounds reported yet'}</li></ul>
+    <h3>Teacher villages and rewards</h3><p>${passedVillages.length} passed off · ${(studentExtras.purchases||[]).length} decorations bought · ${Math.max(0,earned-spent)} garden coins available · ${Object.keys(studentExtras.costumeChoices||{}).length} costumes chosen</p>
+    <p>${recent.filter(event=>event.mode==='flashcards').length} flashcards reviewed in the last 30 days.</p>
+    <h3>Drugs and facts to revisit</h3>
+    ${difficult.length?`<ul>${difficult.map(([id,item])=>`<li><strong>${esc(drugs[id].brands[0])} / ${esc(drugs[id].generic)}</strong> · ${item.count} missed first answers · ${[...item.prompts].slice(0,2).map(esc).join('; ')}</li>`).join('')}</ul>`:'<p>No missed drug facts reported in the last 30 days.</p>'}
     <p class="muted">Activity appears after Anna’s browser syncs. Browsers linked by a prior sign-in can report activity while signed out. Attempts and estimated time start with this update. Time counts up to 60 seconds per answer on the visible quiz screen. Accuracy uses first answers.</p>
     <h3>Boss battles with Sarah</h3>
     ${battles.length ? `<p>${finishedBattles.length} completed · ${battles.length-finishedBattles.length} incomplete${bestBattle?' · Best completed score '+score(bestBattle):''}</p>
     <div class="garden-orders">${battles.slice(0,15).map((event,i)=>`<details ${i===0?'open':''}>
       <summary>${esc(new Date(event.finished).toLocaleString())} · ${score(aggregate(event.areas))}${event.completed===false?' · Incomplete':''}${event.browser?' · '+esc(event.browser):''}${event.guest?' · Guest sync':''}</summary>
+      ${event.config?`<p>${event.config.villages.map(id=>esc(quests[id]?.[0]||'Unknown')).join(' + ')} · ${event.config.count} questions · ${esc(event.config.difficulty)} · ${esc(event.config.selection)}</p>`:''}
       ${Number.isInteger(event.answers)?`<p>${event.answers} answer attempts · ${elapsed(event.seconds)} estimated answering time</p>`:''}
       <ul>${event.areas.slice(0,quests.length).map((pair,id)=>pair[1]?`<li>${esc(quests[id][0])} · ${score(pair)}</li>`:'').join('')}</ul>
     </details>`).join('')}</div>` : '<p>No boss battles have synced yet. Anna can sign in on the device she used and choose Sync account → Sync now.</p>'}
@@ -1199,8 +1238,9 @@ async function loadParentReport() {
   };
   focusTitle();
 }
-if (parentView) parentLogin(); else home();
+if (parentView) parentLogin();
 
 </script>
+<script src="./expansion.js"></script>
 </body>
 </html>

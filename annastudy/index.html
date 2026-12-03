@@ -246,7 +246,7 @@ function quest(i) {
     ${d.id === 7 ? '<p>Z-Pak study-table forms: tablet, powder.</p>' : ''}
     ${d.note ? '<p>Packet note: '+esc(d.note)+'</p>' : ''}</details>`).join('')}
     </section><div class="row panel"><button class="primary" id="play">${nameClues ? 'Start clue challenge' : 'Start name challenge'}</button>
-    ${nameClues ? '' : '<button id="facts">Practice packet facts</button>'}</div>`;
+    ${nameClues ? '' : '<button id="facts">Practice drug facts</button>'}</div>`;
   document.querySelector('#back').onclick = home;
   document.querySelector('#play').onclick = () => start(nameClues ? clues : group, nameClues ? 'clues' : 'names', title, i);
   if (!nameClues) document.querySelector('#facts').onclick = () => start(group, 'facts', title, i);
@@ -271,14 +271,13 @@ function makeQuestion(drug, index, kind=mode) {
     const [stem, cls, examples] = drug;
     return {prompt:'What class does the packet link to '+stem+'?', correct:[cls], pool:clues.map(c=>c[1]), explanation:examples};
   }
-  const {brands, generic, category, form, schedule, note} = drug;
+  const {brands, generic, category, form} = drug;
   const brand = brands[Math.floor(Math.random() * brands.length)];
   if (kind === 'facts') {
-    const fact = (index + round.factOffset) % 4;
-    if (fact === 1) return {prompt:'Which set of dosage forms does the packet list for '+generic+'?', correct:[form], pool:forms};
-    if (fact === 2) return {prompt:'How does the packet label '+generic+' in the Schedule column?', correct:[schedule],pool:['OTC','Legend','OTC / Legend']};
-    if (fact === 3 && note) return {prompt:'Which note goes with '+generic+' in the packet?',correct:[note],pool:Object.values(notes)};
-    return {prompt:'What class does the packet list for '+generic+'?',correct:[category],pool:drugs.map(d=>d.category)};
+    if ((index + round.factOffset) % 2 === 1) {
+      return {prompt:'Which dosage forms are listed for '+generic+'?',correct:[form],pool:forms};
+    }
+    return {prompt:'What drug class does '+generic+' belong to?',correct:[category],pool:drugs.map(d=>d.category)};
   }
   if ((kind === 'boss' || stage(drug.id)) && index % 2 === 1) {
     return {prompt:'Which listed brand name matches '+generic+'?',correct:[brand],pool:drugs.filter(d=>d.id!==drug.id).flatMap(d=>d.brands).filter(name=>!brands.includes(name))};
@@ -288,7 +287,7 @@ function makeQuestion(drug, index, kind=mode) {
 function start(group, kind, title, questIndex) {
   stopWorld();
   mode = kind;
-  round = {title, questIndex, activity:Array.from({length:quests.length+1},()=>[0,0]), startingSeeds:earnedSeeds(), factOffset:Math.floor(Math.random()*4)};
+  round = {title, questIndex, activity:Array.from({length:quests.length+1},()=>[0,0]), startingSeeds:earnedSeeds(), factOffset:Math.floor(Math.random()*2)};
   attempts = new Map();
   if (kind === 'boss') {
     round.results = [];
@@ -420,7 +419,7 @@ function bossDesk() {
   stopWorld();
   main.innerHTML = `<button id="boss-back">← Quest map</button><section class="panel"><h2>Boss test with Sarah</h2>
     ${mentorNote('Ready for your final check? I’ll show you which areas to practice when you finish.','Sarah')}
-    <p>${drugs.length + clues.length + quests.length - 1} multiple-choice questions cover the full drug list, packet facts from every drug area, and the name clues. Take it whenever you’re ready. Your study progress and garden are separate from your test score.</p>
+    <p>${drugs.length + clues.length + quests.length - 1} multiple-choice questions cover the full drug list, drug class or dosage-form questions from every drug area, and the name clues. Take it whenever you’re ready. Your study progress and garden are separate from your test score.</p>
     <button class="primary" id="boss-start">Start test with Sarah</button></section>`;
   document.querySelector('#boss-back').onclick=home;
   document.querySelector('#boss-start').onclick=()=>start([], 'boss', 'Boss test with Sarah');

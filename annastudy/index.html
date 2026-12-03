@@ -42,6 +42,7 @@ input{width:min(100%,29rem);border:1px solid #778e80;border-radius:.5rem;padding
 .quest-heading>div:last-child{min-width:0;overflow-wrap:anywhere}
 .answers button:disabled{opacity:1}
 .garden-orders{display:grid;gap:.55rem;margin:1rem 0}.garden-orders details{padding:.65rem .8rem;background:#f3e5d1;border-radius:.65rem}.garden-orders details+details{margin:0}.garden-orders h3{margin-bottom:.3rem}
+textarea{display:block;width:min(100%,42rem);font:inherit;color:var(--ink);background:#fff;border:1px solid #778e80;border-radius:.5rem;padding:.65rem;resize:vertical;margin-top:.35rem}textarea:focus-visible{outline:3px solid #a7610c;outline-offset:3px}
 </style>
 </head>
 <body>
@@ -185,7 +186,7 @@ function home() {
     </section>
     <details class="quest-list" id="quest-shortcuts"><summary>Choose a quest from a list</summary><div class="grid">${questCards()}</div><button id="mentor-shortcut">Visit the Guild Mentor</button></details>
     <section class="panel"><div class="row spread"><div><h2>Guild progress</h2><p class="muted">${mastered()} of ${drugs.length} drugs mastered · ${waiting} due for review</p><p>${earnedSeeds()} total seeds earned · ${availableSeeds()} available</p></div>
-    <div class="row"><button id="garden">🌱 Homestead garden</button><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button><button class="primary" id="boss">Boss test with Sarah</button></div></div>
+    <div class="row"><button id="garden">🌱 Homestead garden</button><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button><button id="definitions">Explain in your own words</button><button id="cases">Pharmacy cases</button><button class="primary" id="boss">Boss test with Sarah</button></div></div>
     <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
     <p class="muted">Match a brand and generic name in separate rounds. Match them again at least 24 hours later to earn mastery.</p>
     ${storageOK ? '' : '<p role="status">This browser could not save progress. You can still play in this tab.</p>'}</section>
@@ -194,6 +195,8 @@ function home() {
   main.querySelectorAll('[data-quest]').forEach(btn => btn.onclick = () => quest(Number(btn.dataset.quest)));
   document.querySelector('#review').onclick = () => start(drugs.filter(due).slice(0,8), 'review', 'Due review');
   document.querySelector('#boss').onclick = bossDesk;
+  document.querySelector('#definitions').onclick = () => start(definitions,'definitions','Explain in your own words');
+  document.querySelector('#cases').onclick = () => start(pharmacyCases,'cases','Pharmacy cases');
   document.querySelector('#mixed').onclick = () => start(mix(drugs).slice(0,8), 'facts', 'Mixed challenge');
   document.querySelector('#garden').onclick = openGarden;
   document.querySelector('#mentor-shortcut').onclick = mentorDesk;
@@ -224,7 +227,20 @@ function quest(i) {
   paintMentor();
   focusTitle();
 }
+const definitions = [
+  {prompt:'What is a generic drug name?', concepts:['It identifies the drug or active ingredient.','It differs from a company’s brand or trade name.'], example:'It’s the drug’s standard name, like oseltamivir. Tamiflu is a brand name.'},
+  {prompt:'What does OTC mean?', concepts:['It stands for over the counter.','The product is available without a prescription.'], example:'OTC means you can buy that product without a prescription.'},
+  {prompt:'What is a dosage form?', concepts:['It describes the physical form of the medicine.','Examples include tablets, capsules, drops, or creams.'], example:'It’s how the medicine is made or presented, such as a tablet or a cream.'},
+  {prompt:'What is a drug class?', concepts:['It groups medicines with a shared feature.','A class can reflect how they work, what they treat, or their chemical structure.'], example:'It’s a family of medicines with something in common. Antifungals, for instance, are used against fungal infections.'}
+];
+const pharmacyCases = [
+  {prompt:'A patient had fever, chills, and body aches. The clinician diagnosed influenza and prescribed Tamiflu. Which generic name should the technician match to that order?', correct:['Oseltamivir'], pool:['Oseltamivir','Acyclovir','Valacyclovir','Azithromycin'], explanation:'The packet lists Tamiflu as oseltamivir, an antiviral.'},
+  {prompt:'A patient reports a blocked feeling in one ear. The clinician confirms excess earwax, and the pharmacist selects Debrox. Which active ingredient should the technician look for?', correct:['Carbamide Peroxide'], pool:['Carbamide Peroxide','Benzoyl Peroxide','Chlorhexidine','Hydrocortisone'], explanation:'The packet lists carbamide peroxide under Debrox for earwax removal.'},
+  {prompt:'A patient reports burning with urination. The clinician evaluates them and prescribes Monurol. Which generic name matches the written prescription?', correct:['Fosfomycin'], pool:['Fosfomycin','Nitrofurantoin','Ciprofloxacin','Cephalexin'], explanation:'The packet lists Monurol as fosfomycin.'},
+  {prompt:'A patient reports fever and a cough and asks which prescription drug to take. There is no diagnosis or prescription. What should the pharmacy technician do?', correct:['Refer the patient to the pharmacist'], pool:['Refer the patient to the pharmacist','Select an antibiotic','Select an antiviral','Use the medication from their last prescription'], explanation:'Symptoms alone do not identify a medicine to dispense. Refer treatment questions to the pharmacist.'}
+];
 function makeQuestion(drug, index, kind=mode) {
+  if (kind === 'cases' || kind === 'definitions') return drug;
   if (kind === 'clues') {
     const [stem, cls, examples] = drug;
     return {prompt:'What class does the packet link to '+stem+'?', correct:[cls], pool:clues.map(c=>c[1]), explanation:examples};
@@ -267,15 +283,39 @@ function next() {
   current = queue.shift();
   selected = false;
   if (!current) return finish();
+  if (mode === 'definitions') return showDefinition();
   const {prompt, correct, pool} = current;
   const distractors = mix([...new Set(pool)].filter(value => !correct.includes(value))).slice(0,3);
   const options = mix([correct[0],...distractors]);
   main.innerHTML = `<button id="back">← ${mode==='boss'?'Leave test':'Leave round'}</button><section class="panel"><p class="muted">${esc(round.title)} · ${queue.length+1} left</p>
-    <h2>${esc(prompt)}</h2><div class="answers">${options.map((value,i)=>`<button data-answer="${i}">${esc(value)}</button>`).join('')}</div>
+    <h2>${esc(prompt)}</h2>${mode==='cases'?'<p class="muted">Fictional pharmacy case for study practice.</p>':''}<div class="answers">${options.map((value,i)=>`<button data-answer="${i}">${esc(value)}</button>`).join('')}</div>
     <p id="feedback" role="status"></p><button class="primary" id="next" hidden>${queue.length ? 'Next question' : 'See results'}</button></section>`;
   document.querySelector('#back').onclick = () => mode==='boss' ? bossDesk() : round.questIndex === undefined ? home() : quest(round.questIndex);
   document.querySelector('#next').onclick = next;
   main.querySelectorAll('[data-answer]').forEach(btn => btn.onclick = () => answer(options[Number(btn.dataset.answer)], btn));
+  focusTitle();
+}
+function showDefinition() {
+  main.innerHTML = `<button id="back">← Leave round</button><section class="panel">
+    <p class="muted">Explain in your own words · ${queue.length+1} left</p><h2>${esc(current.prompt)}</h2>
+    <p>Say your answer out loud, think it through, or write it below. Then compare your ideas with Sarah’s.</p>
+    <label for="explanation">Your explanation (optional)</label><textarea id="explanation" rows="4"></textarea>
+    <p><button class="primary" id="compare">Show Sarah’s checklist</button></p>
+    <div id="definition-checklist" hidden>
+      <h3 tabindex="-1" id="checklist-title">Ideas to include</h3>
+      <ul>${current.concepts.map(idea=>`<li>${esc(idea)}</li>`).join('')}</ul>
+      <p><strong>Example answer</strong><br>${esc(current.example)}</p>
+      <p>Different wording is fine. Did you explain both ideas?</p>
+      <div class="row"><button id="definition-got">I got both ideas</button><button id="definition-review">I need more practice</button></div>
+    </div></section>`;
+  document.querySelector('#back').onclick=home;
+  document.querySelector('#compare').onclick=event=>{
+    event.currentTarget.hidden=true;
+    document.querySelector('#definition-checklist').hidden=false;
+    document.querySelector('#checklist-title').focus();
+  };
+  document.querySelector('#definition-got').onclick=()=>{right++;next();};
+  document.querySelector('#definition-review').onclick=()=>{misses++;next();};
   focusTitle();
 }
 function advance(id) {
@@ -326,6 +366,15 @@ function answer(value, clicked) {
 }
 function finish() {
   if (mode === 'boss') return bossReport();
+  if (mode === 'definitions') {
+    main.innerHTML = `<section class="panel"><h2>Explanation practice complete</h2>
+      <p>You marked ${right} of ${planned} explanations as covering both ideas.</p>
+      <div class="row"><button class="primary" id="map">Return to quest map</button><button id="again">Practice explanations again</button></div></section>`;
+    document.querySelector('#map').onclick=home;
+    document.querySelector('#again').onclick=()=>start(definitions,'definitions','Explain in your own words');
+    focusTitle();
+    return;
+  }
   main.innerHTML = `<section class="panel"><h2>Round complete</h2>${mentorNote(right===planned ? 'Order checked off. Nicely done, apprentice!' : 'I checked your order. Review the labels you missed and bring it back when you’re ready.')}<p><strong>${right} / ${planned}</strong> correct on the first try.</p>
   <p class="muted">${misses ? misses+' missed '+(misses===1?'card came':'cards came')+' back for another try.' : 'Every card cleared on the first try.'} ${mastered()} of ${drugs.length} drugs mastered.</p>
   ${earnedSeeds() > round.startingSeeds ? `<p>🌱 Seeds earned this round <strong>${earnedSeeds()-round.startingSeeds}</strong></p>` : ''}

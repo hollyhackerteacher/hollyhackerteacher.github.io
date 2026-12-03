@@ -450,6 +450,7 @@ function bossReport() {
   }).sort((a,b)=>b.wrong.length/b.results.length-a.wrong.length/a.results.length || b.wrong.length-a.wrong.length);
   main.innerHTML=`<section class="panel"><h2>Sarah’s learning report</h2>
     <p><strong>${right} of ${planned} correct (${Math.round(right/planned*100)}%)</strong></p>
+    <p id="boss-sync-status" role="status"></p><button id="boss-sync">Sync boss score</button>
     ${mentorNote(right===planned ? 'You cleared every area. Great work!' : 'Start with '+areas[0].name+' and review the questions you missed.','Sarah')}
     <div class="garden-orders"><h3>Results by quest</h3>
     ${areas.map(({name,id,results,wrong},i)=>`<details ${i===0 && wrong.length?'open':''}><summary>${name} · ${results.length-wrong.length}/${results.length} correct</summary>
@@ -459,8 +460,22 @@ function bossReport() {
   main.querySelectorAll('[data-report-quest]').forEach(button=>button.onclick=()=>quest(Number(button.dataset.reportQuest)));
   document.querySelector('#boss-map').onclick=home;
   document.querySelector('#boss-retake').onclick=bossDesk;
+  document.querySelector('#boss-sync').onclick=()=>sessionToken ? syncProgress() : openAccount();
+  updateBossSyncStatus();
   paintMentor();
   focusTitle();
+}
+function updateBossSyncStatus() {
+  const status=document.querySelector('#boss-sync-status');
+  if (!status) return;
+  const button=document.querySelector('#boss-sync');
+  const queued=pendingUsage.some(event=>event.id===round.id);
+  if (!round.id || !storageOK) status.textContent='This browser could not confirm saving your score.';
+  else if (!queued) status.textContent='Your boss score has synced to the Parent Portal.';
+  else if (!sessionToken) status.textContent='Score saved on this device. Sign in here to share it with the Parent Portal.';
+  else status.textContent=syncStatus.includes('queued') || syncStatus.includes('unavailable') ? syncStatus : 'Your boss score is waiting to sync.';
+  button.hidden=!queued;
+  button.textContent=sessionToken ? 'Sync boss score' : 'Sign in to share this score';
 }
 function mentorNote(message, speaker = 'Sarah · Guild Mentor') {
   return `<aside class="mentor"><canvas width="24" height="28" aria-hidden="true"></canvas><p><strong>${esc(speaker)}</strong><br>${esc(message)}</p></aside>`;
@@ -705,6 +720,7 @@ async function syncProgress() {
     syncing=false;
     const status = document.querySelector('#sync-status');
     if (status) status.textContent=syncStatus;
+    updateBossSyncStatus();
     if (pendingSync && sessionToken) scheduleSync();
   }
 }
@@ -1101,6 +1117,10 @@ async function loadParentReport() {
   const labels={names:'Name practice',review:'Review',facts:'Drug facts',clues:'Name clues',cases:'Pharmacy cases',definitions:'Explanation self-check',boss:'Boss test'};
   const aggregate=list=>list.reduce(([right,asked],[good,total])=>[right+good,asked+total],[0,0]);
   const score=([right,asked])=>asked ? right+'/'+asked+' ('+Math.round(right/asked*100)+'%)' : '—';
+  const battles=events.filter(event=>event.mode==='boss');
+  const finishedBattles=battles.filter(event=>event.completed!==false);
+  const bestBattle=finishedBattles.map(event=>aggregate(event.areas)).reduce((best,result)=>
+    !best || result[0]/result[1]>best[0]/best[1] ? result : best,null);
   const mastery=drugs.filter(drug=>data.records[drug.id]?.stage===3).length;
   const sections=quests.map(([name],id)=>{
     const group=drugs.filter(drug=>drug.quest===id);
@@ -1118,6 +1138,13 @@ async function loadParentReport() {
     <li><strong>${elapsed(activeSeconds)}</strong> estimated active answering time</li>
     <li>Last completed round: ${completed.length?esc(new Date(completed[0].finished).toLocaleString()):'No completed rounds reported yet'}</li></ul>
     <p class="muted">Activity appears after Anna signs in and her device syncs. Attempts and estimated time start with this update. Time counts up to 60 seconds per answer on the visible quiz screen. Accuracy uses first answers.</p>
+    <h3>Boss battles with Sarah</h3>
+    ${battles.length ? `<p>${finishedBattles.length} completed · ${battles.length-finishedBattles.length} incomplete${bestBattle?' · Best completed score '+score(bestBattle):''}</p>
+    <div class="garden-orders">${battles.slice(0,15).map((event,i)=>`<details ${i===0?'open':''}>
+      <summary>${esc(new Date(event.finished).toLocaleString())} · ${score(aggregate(event.areas))}${event.completed===false?' · Incomplete':''}</summary>
+      ${Number.isInteger(event.answers)?`<p>${event.answers} answer attempts · ${elapsed(event.seconds)} estimated answering time</p>`:''}
+      <ul>${event.areas.slice(0,quests.length).map((pair,id)=>pair[1]?`<li>${esc(quests[id][0])} · ${score(pair)}</li>`:'').join('')}</ul>
+    </details>`).join('')}</div>` : '<p>No boss battles have synced yet. Anna can sign in on the device she used and choose Sync account → Sync now.</p>'}
     <h3>Suggested review</h3><p>${focus.length?focus.map(section=>esc(section.name)+' · '+score(section.result)).join('<br>'):'No areas flagged in the current results.'}</p>
     <h3>Performance by quest</h3><div class="report-table" tabindex="0" role="region" aria-label="Performance by quest"><table><thead><tr><th scope="col">Quest</th><th scope="col">Mastery</th><th scope="col">30-day accuracy</th></tr></thead><tbody>
     ${sections.map(section=>`<tr><th scope="row">${esc(section.name)}</th><td>${section.mastery}</td><td>${score(section.result)}</td></tr>`).join('')}</tbody></table></div>

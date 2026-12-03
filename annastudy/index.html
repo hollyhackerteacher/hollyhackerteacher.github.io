@@ -46,7 +46,7 @@ input{width:min(100%,29rem);border:1px solid #778e80;border-radius:.5rem;padding
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to game</a>
-<header><div class="wrap"><div><h1 class="game-title">Apothecary Quest</h1><div class="tag">Anti-infectives unit</div></div><div class="row"><div id="rank" class="status"></div><button id="account" hidden>Sign in</button></div></div></header>
+<header><div class="wrap"><div><h1 class="game-title">Apothecary Quest</h1><div class="tag">Anti-infectives unit</div></div><div class="row"><div id="rank" class="status"></div><button id="account" hidden>Sign in</button><button id="logout" hidden>Log out</button></div></div></header>
 <main class="wrap" id="main" tabindex="-1"></main>
 <script>
 'use strict';
@@ -492,6 +492,7 @@ function openGarden() {
 }
 const syncEndpoint = document.querySelector('meta[name="annastudy-sync-api"]').content?.replace(/\/$/,'') || '';
 const account = document.querySelector('#account');
+const logout = document.querySelector('#logout');
 let sessionToken = '';
 let syncTimer, pendingSync = false, syncing = false;
 let syncStatus = '';
@@ -503,6 +504,7 @@ function setSession(token) {
     else sessionStorage.removeItem('apothecary-session');
   } catch {}
   account.textContent = token ? 'Sync account' : 'Sign in';
+  logout.hidden = !token;
 }
 async function api(path,payload,method='POST') {
   const headers = {};
@@ -560,17 +562,12 @@ function openAccount() {
   stopWorld();
   main.innerHTML = `<button id="account-back">← Quest map</button><section class="panel"><h2>Progress sync</h2>
     <p id="sync-status" role="status">${esc(syncStatus)}</p>
-    ${sessionToken ? '<div class="row"><button id="sync-now" class="primary">Sync now</button><button id="sign-out">Sign out</button></div>' :
+    ${sessionToken ? '<div class="row"><button id="sync-now" class="primary">Sync now</button><button id="sign-out">Log out</button></div>' :
       '<form class="answers" id="sign-in"><div><label for="username">Username</label><input id="username" autocomplete="username" autocapitalize="none" required></div><div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div><div><button class="primary">Sign in</button></div></form>'}</section>`;
   document.querySelector('#account-back').onclick=home;
   if (sessionToken) {
     document.querySelector('#sync-now').onclick=syncProgress;
-    document.querySelector('#sign-out').onclick=async () => {
-      await api('/login',null,'DELETE').catch(()=>{});
-      setSession('');
-      syncStatus='';
-      openAccount();
-    };
+    document.querySelector('#sign-out').onclick=logOut;
   } else {
     const form=document.querySelector('#sign-in');
     form.onsubmit=async event=>{
@@ -595,8 +592,19 @@ function openAccount() {
   }
   focusTitle();
 }
+async function logOut() {
+  if (!sessionToken) return;
+  const revocation = api('/login',null,'DELETE').catch(()=>{});
+  clearTimeout(syncTimer);
+  pendingSync=false;
+  setSession('');
+  syncStatus='Logged out.';
+  openAccount();
+  await revocation;
+}
 if (syncEndpoint) {
   account.hidden=false;
+  logout.onclick=logOut;
   account.onclick=openAccount;
   setSession(sessionToken);
   window.addEventListener('online',scheduleSync);
@@ -635,6 +643,7 @@ function mountWorld() {
     ctx.textAlign = 'center';
     ctx.font = 'bold '+size+'px monospace';
     const w = Math.ceil(ctx.measureText(value).width) + 12;
+    x = Math.max(w/2+3,Math.min(477-w/2,x));
     rect(x-w/2,y-10,w,14,'#172a2ae8');
     ctx.fillStyle = color;
     ctx.fillText(value,x,y);
@@ -651,6 +660,8 @@ function mountWorld() {
     title.textContent = zone.name;
     nextDistrict.disabled = districtIndex === districts.length - 1;
     prevDistrict.disabled = districtIndex === 0;
+    nextDistrict.setAttribute('aria-label',nextDistrict.disabled ? 'No district ahead' : 'Travel to '+districts[districtIndex+1].name);
+    prevDistrict.setAttribute('aria-label',prevDistrict.disabled ? 'No district behind' : 'Travel to '+districts[districtIndex-1].name);
     previousZone = undefined;
   }
   function travel(delta) {
@@ -710,14 +721,13 @@ function mountWorld() {
     label(x,y+19,site.name,zone.ink);
   }
   function portal(site,t) {
-    const {x,y,delta} = site;
+    const {x,y} = site;
     rect(x-12,y-22,24,27,'#2a353a');
     rect(x-8,y-18,16,23,zone.roof);
     rect(x-5,y-15,10,18,zone.ink);
     const shimmer = reduced ? 0 : Math.round(Math.sin(t/150)*3);
     rect(x-2+shimmer,y-14,2,14,'#fff6d4');
-    const name = delta < 0 ? '← EXIT' : 'EXIT →';
-    label(x,y+22,name,zone.ink,9);
+    label(x,y+22,site.name,zone.ink,9);
   }
   function sprite() {
     const {x,y,dir} = player;
@@ -793,7 +803,7 @@ function mountWorld() {
       const x=(i*97+27)%476, y=(i*67+11)%256;
       rect(x+drift,y,2,2,i%2?'#ffe0a2af':'#c9fae5a8');
     }
-    if (action) label(player.x,player.y-37,'ENTER',zone.ink,9);
+    if (action) label(player.x,player.y-37,action.delta ? 'TRAVEL' : 'ENTER',zone.ink,9);
     if (!reduced && flash && t-flash<420) rect(0,0,480,262,'rgba(237,216,170,'+(1-(t-flash)/420)*0.67+')');
   }
   function tick(t) {
@@ -830,7 +840,8 @@ function mountWorld() {
     if (id !== previousZone) {
       previousZone = id;
       interact.disabled = !action;
-      hint.textContent = action ? action.name : 'Walk to a doorway or tap a building.';
+      interact.textContent = action?.delta ? 'Travel' : 'Enter';
+      hint.textContent = action ? action.name : 'Walk to a doorway or tap a destination.';
     }
     paint(t);
     frame = requestAnimationFrame(tick);

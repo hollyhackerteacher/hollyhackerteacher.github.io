@@ -7,7 +7,9 @@ const password = process.env.ANNASTUDY_PASSWORD;
 const directory = process.env.ANNASTUDY_DATA;
 if (!password || !directory) throw new Error('Set ANNASTUDY_PASSWORD and ANNASTUDY_DATA before starting the service.');
 const salt = randomBytes(16);
-const verifier = scryptSync(password, salt, 32);
+const verifiers = {Anna:scryptSync(password, salt, 32)};
+if (process.env.ANNASTUDY_PARENT_PASSWORD) verifiers.parent=scryptSync(process.env.ANNASTUDY_PARENT_PASSWORD,salt,32);
+const activityModes = ['names','review','facts','clues','cases','definitions','boss'];
 const origin = 'https://www.fireboltservices.com';
 mkdirSync(directory, {recursive:true,mode:0o700});
 const file = join(directory,'progress.json');
@@ -20,7 +22,7 @@ const failed = new Map();
 const windowMs = 15*60*1000;
 const expiresIn = 12*60*60*1000;
 function sweep(now) {
-  for (const [token,expiry] of sessions) if (expiry<=now) sessions.delete(token);
+  for (const [token,session] of sessions) if (session.expiry<=now) sessions.delete(token);
   for (const [ip,record] of failed) if (record.until<=now) failed.delete(ip);
 }
 
@@ -57,7 +59,20 @@ function mergeProgress(input, now) {
     beds[i] = {type:plant.type,planted:plant.planted};
     seeds -= plant.type+1;
   }
-  return {records,beds};
+  const activity = new Map((state.activity || []).map(event=>[event.id,event]));
+  const acknowledged = [];
+  for (const event of Array.isArray(input.activity) ? input.activity.slice(0,30) : []) {
+    if (!event || typeof event.id !== 'string' || !/^[a-f0-9-]{36}$/.test(event.id) ||
+        !activityModes.includes(event.mode) || !Number.isSafeInteger(event.finished) || event.finished<=0 ||
+        event.finished>now+60000 || !Array.isArray(event.areas) || event.areas.length!==11 ||
+        !event.areas.every(pair=>Array.isArray(pair) && pair.length===2 && pair.every(Number.isInteger) &&
+          pair[0]>=0 && pair[0]<=pair[1] && pair[1]<=51)) continue;
+    const count=event.areas.reduce((sum,pair)=>sum+pair[1],0);
+    if (count<1 || count>51) continue;
+    if (!activity.has(event.id)) activity.set(event.id,{id:event.id,mode:event.mode,finished:event.finished,areas:event.areas});
+    acknowledged.push(event.id);
+  }
+  return {updated:{records,beds,activity:[...activity.values()].sort((a,b)=>a.finished-b.finished).slice(-1000)},acknowledged};
 }
 
 createServer(async (req,res) => {
@@ -82,28 +97,36 @@ createServer(async (req,res) => {
       const limit = failed.get(ip) || {tries:0,until:now+windowMs};
       if (limit.tries>=10) return send(429,{error:'Too many attempts. Try again later.'});
       const supplied = typeof login?.password==='string' ? login.password : '';
-      if (login?.username!=='Anna' || !timingSafeEqual(scryptSync(supplied,salt,32),verifier)) {
+      const username=login?.username;
+      const verifier = Object.hasOwn(verifiers,username) ? verifiers[username] : null;
+      if (!verifier || !timingSafeEqual(scryptSync(supplied,salt,32),verifier)) {
         limit.tries++;
         failed.set(ip,limit);
         return send(401,{error:'Username or password is incorrect.'});
       }
       failed.delete(ip);
       const token = randomBytes(32).toString('base64url');
-      sessions.set(token,now+expiresIn);
+      sessions.set(token,{expiry:now+expiresIn,username});
       return send(200,{token});
     }
     const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
-    if (!sessions.has(token)) return send(401,{error:'Sign in to sync progress.'});
+    const session = sessions.get(token);
+    if (!session) return send(401,{error:'Sign in to sync progress.'});
     if (req.url==='/login' && req.method==='DELETE') {
       sessions.delete(token);
       return send(204);
     }
+    if (req.url==='/report' && req.method==='POST') {
+      if (session.username!=='parent') return send(403,{error:'Parent access required.'});
+      return send(200,{records:state.records,activity:state.activity || []});
+    }
     if (req.url==='/progress' && req.method==='POST') {
-      const updated = mergeProgress(await readJson(req),now);
+      if (session.username!=='Anna') return send(403,{error:'Student access required.'});
+      const {updated,acknowledged} = mergeProgress(await readJson(req),now);
       writeFileSync(file+'.tmp',JSON.stringify(updated),{mode:0o600});
       renameSync(file+'.tmp',file);
       state = updated;
-      return send(200,state);
+      return send(200,{records:state.records,beds:state.beds,acknowledged});
     }
     send(404,{error:'Unknown endpoint.'});
   } catch (error) {

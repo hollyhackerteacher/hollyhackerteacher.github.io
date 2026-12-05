@@ -49,7 +49,7 @@ Anticonvulsant / mood stabilizer|Neurontin|Gabapentin|IMG_2417|Tablet; capsule; 
 Anticonvulsant / mood stabilizer|Tegretol|Carbamazepine|IMG_2417|IR tablet; ER tablet; suspension
 Anticonvulsant / mood stabilizer|Topamax|Topiramate|IMG_2417|Tablet; capsule
 `)},
-{name:'Pain Village',label:'Pain unit · available page',icon:'💜',color:'#a488c4',drugs:parseSet(`
+{name:'Pain Village',label:'Pain unit',icon:'💜',color:'#a488c4',drugs:parseSet(`
 Opioid analgesic C-II|Demerol|Meperidine|IMG_2419
 Opioid analgesic C-II|Duragesic|Fentanyl|IMG_2419|Patch
 Opioid analgesic C-II|Dilaudid|Hydromorphone|IMG_2419
@@ -232,3 +232,44 @@ Miscellaneous OTC|Imodium AD|Loperamide|IMG_2442
 `)}
 ];
 let teacherOffset=0;for(const set of teacherSets){set.offset=teacherOffset;teacherOffset+=set.drugs.length;}
+
+// Follow-up photos: append with explicit IDs after the original offsets are frozen.
+// Never derive these IDs from position inside a village.
+{
+  let nextId=36+teacherOffset;
+  for(const [village, sourceRows] of [
+    [1,`Non-opioid analgesic|Journavx|Suzetrigine|IMG_2420|Film-coated tablet
+Gout medicine|Colcrys|Colchicine|IMG_2420|Tablet
+Gout medicine|Zyloprim|Allopurinol|IMG_2420|Tablet
+Combination analgesic|Fioricet|Acetaminophen/Butalbital/Caffeine|IMG_2420|
+Antimigraine agent|Imitrex|Sumatriptan|IMG_2420|Tablet; nasal spray; injection
+Antimigraine agent|Maxalt|Rizatriptan|IMG_2420|Tablet
+Antimigraine agent|Treximet|Naproxen/Sumatriptan|IMG_2420|Tablet
+COX-2 inhibitor|Celebrex|Celecoxib|IMG_2420|Capsule
+NSAID|Mobic|Meloxicam|IMG_2420|Tablet; liquid
+NSAID|Toradol|Ketorolac|IMG_2420|Tablet; injection
+NSAID|Voltaren|Diclofenac|IMG_2420|
+Topical anesthetic|Lidoderm|Lidocaine|IMG_2421|Patch
+Muscle relaxer|Soma|Carisoprodol|IMG_2421|Tablet
+Muscle relaxer|Flexeril|Cyclobenzaprine|IMG_2421|Tablet
+Muscle relaxer|Robaxin|Methocarbamol|IMG_2421|Tablet
+Muscle relaxer|Zanaflex|Tizanidine|IMG_2421|Tablet; capsule
+Opioid antagonist|Vivitrol|Naltrexone|IMG_2421|Injection
+Opioid partial agonist|Subutex|Buprenorphine|IMG_2421|Sublingual tablet
+Opioid partial agonist combination|Suboxone|Buprenorphine/Naloxone|IMG_2421|
+Opioid antagonist|Narcan|Naloxone|IMG_2421|Nasal spray
+NSAID|Motrin|Ibuprofen|IMG_2422|Tablet; liquid
+Analgesic|Tylenol|Acetaminophen (APAP)|IMG_2422|Tablet; chewable tablet; capsule; liquid
+NSAID|Advil|Ibuprofen|IMG_2422|Tablet; caplet; gel cap; liquid
+NSAID|Aleve|Naproxen|IMG_2422|Tablet; caplet; gel cap
+Combination analgesic|Excedrin|Acetaminophen/Aspirin/Caffeine|IMG_2422|Tablet`],
+    [2,`Antihyperlipidemic|Fish Oil|Omega-3 Polyunsaturated Fatty Acids|IMG_2427|Capsule; liquid
+Antiplatelet agent/NSAID|Bayer;Ecotrin|Aspirin|IMG_2427|Tablet; chewable tablet; enteric-coated tablet; ER capsule`],
+    [4,`DPP-4 inhibitor + biguanide|Janumet|Sitagliptin/Metformin|IMG_2435|Tablet
+DPP-4 inhibitor + biguanide|Jentadueto|Linagliptin/Metformin|IMG_2435|Tablet
+Short-acting insulin|Humulin R|Insulin Regular (Human)|IMG_2435|Injection
+Short-acting insulin|Novolin R|Insulin Regular (Human)|IMG_2435|Injection`]
+  ]){
+    for(const drug of parseSet(sourceRows))teacherSets[village].drugs.push({...drug,id:nextId++});
+  }
+}

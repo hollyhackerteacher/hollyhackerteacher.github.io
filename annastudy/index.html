@@ -52,7 +52,7 @@ textarea{display:block;width:min(100%,42rem);font:inherit;color:var(--ink);backg
 <a class="skip-link" href="#main">Skip to game</a>
 <header><div class="wrap"><div><h1 class="game-title">Apothecary Quest</h1><div class="tag">A pharmacy study adventure</div></div><div class="row"><div id="rank" class="status"></div><button id="account" hidden>Sign in</button><button id="logout" hidden>Log out</button></div></div></header>
 <main class="wrap" id="main" tabindex="-1"></main>
-<script src="./teacher-data.js"></script>
+<script src="./teacher-data.js?v=packet-20261205"></script>
 <script>
 'use strict';
 const quests = [
@@ -140,9 +140,9 @@ quests.push(...teacherSets.map(set=>[set.name,set.icon,'Study the teacher’s '+
 const drugs = rows.map(([quest, names, generic, category], id) => ({
   quest, brands:names.split('|'), generic, category, id, form:forms[id], schedule:schedules[id] || 'Legend', note:notes[id]
 })).concat(teacherSets.flatMap((set,village)=>set.drugs.map((drug,index)=>({
-  ...drug, brands:drug.brands, id:36+set.offset+index, quest:10+village, village:10+village,
+  ...drug, brands:drug.brands, id:drug.id??(36+set.offset+index), quest:10+village, village:10+village,
   source:drug.source, section:drug.section, schedule:drug.schedule||'Schedule not transcribed', form:drug.form||'See teacher sheet'
-}))));
+})))).sort((a,b)=>a.id-b.id);
 const key = 'apothecary-quest-v1';
 let accountId='';
 try {accountId=sessionStorage.getItem('apothecary-account') || (sessionStorage.getItem('apothecary-session')?'anna':'');}catch{}
@@ -306,12 +306,13 @@ function makeQuestion(drug, index, kind=mode) {
   const brand = brands[Math.floor(Math.random() * brands.length)];
   if (kind === 'facts') {
     if (form && form!=='See teacher sheet' && (index + round.factOffset) % 2 === 1) {
-      return {prompt:'Which dosage forms are listed for '+generic+'?',correct:[form],pool:drugs.map(d=>d.form).filter(Boolean)};
+      return {prompt:'Which dosage forms are listed for '+brand+'?',correct:[form],pool:drugs.map(d=>d.form).filter(Boolean)};
     }
-    return {prompt:'What drug class does '+generic+' belong to?',correct:[category],pool:drugs.map(d=>d.category)};
+    return {prompt:'What drug class does '+brand+' belong to?',correct:[category],pool:drugs.map(d=>d.category)};
   }
   if ((kind === 'boss' || stage(drug.id)) && index % 2 === 1) {
-    return {prompt:'Which listed brand name matches '+generic+'?',correct:[brand],pool:drugs.filter(d=>d.id!==drug.id).flatMap(d=>d.brands).filter(name=>!brands.includes(name))};
+    const matchingBrands=new Set(drugs.filter(d=>d.generic.toLowerCase()===generic.toLowerCase()).flatMap(d=>d.brands));
+    return {prompt:'Which listed brand name matches '+generic+'?',correct:[brand],pool:drugs.flatMap(d=>d.brands).filter(name=>!matchingBrands.has(name))};
   }
   return {prompt:'Choose the generic name for '+brand+'.',correct:[generic],pool:drugs.map(d=>d.generic)};
 }
@@ -347,7 +348,8 @@ function next() {
     const peers=drugs.filter(d=>d.category===current.drug.category && d.id!==current.drug.id);
     const peerAnswers=prompt.startsWith('Which listed brand')?peers.flatMap(d=>d.brands):
       prompt.startsWith('Choose the generic')?peers.map(d=>d.generic):[];
-    const similar=mix([...new Set(peerAnswers)].filter(value=>!correct.includes(value)));
+    const candidateSet=new Set(candidates);
+    const similar=mix([...new Set(peerAnswers)].filter(value=>candidateSet.has(value)));
     candidates=[...similar,...mix(candidates.filter(value=>!similar.includes(value)))];
   }
   const distractors=(mode==='boss'&&round.bossConfig?.difficulty==='expert'?candidates:mix(candidates))

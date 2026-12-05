@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
@@ -12,7 +12,8 @@ const salt = randomBytes(16);
 const verifiers = {Anna:scryptSync(password, salt, 32)};
 if (process.env.ANNASTUDY_PARENT_PASSWORD) verifiers.parent=scryptSync(process.env.ANNASTUDY_PARENT_PASSWORD,salt,32);
 const activityModes = ['names','review','facts','clues','cases','definitions','boss','flashcards','garden'];
-const origin = 'https://www.fireboltservices.com';
+const origins = new Set(['https://www.fireboltservices.com','https://apothecaryquest.fireboltservices.com']);
+const siteUrl='https://apothecaryquest.fireboltservices.com/';
 mkdirSync(directory, {recursive:true,mode:0o700});
 const file = join(directory,'progress.json');
 const guestKeyFile = join(directory,'guest-signing-key');
@@ -37,9 +38,28 @@ catch (error) { if (error.code !== 'ENOENT') throw error; }
 const studentsDirectory=join(directory,'students');
 mkdirSync(studentsDirectory,{recursive:true,mode:0o700});
 const accountsFile=join(directory,'accounts.json');
-let accounts={users:{},students:{}};
+let accounts={users:{},students:{},shares:{}};
 try { accounts=JSON.parse(readFileSync(accountsFile,'utf8')); }
 catch (error) { if(error.code!=='ENOENT') throw error; }
+accounts.shares ||= {};
+const usageFile=join(directory,'usage.json');
+let usage={days:{}};
+try { usage=JSON.parse(readFileSync(usageFile,'utf8')); }
+catch(error){if(error.code!=='ENOENT')throw error;}
+const denverDate=stamp=>{
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(stamp);
+  const get=type=>parts.find(part=>part.type===type).value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+};
+function recordUse(session,now,seconds=0){
+  const date=denverDate(now);
+  usage.days[date] ||= {student:{},parent:{},teacher:{}};
+  const role=usage.days[date][session.role] ||= {};
+  role[session.username]=(role[session.username]||0)+seconds;
+  for(const day of Object.keys(usage.days))if(day<denverDate(now-95*86400000))delete usage.days[day];
+  writeFileSync(usageFile+'.tmp',JSON.stringify(usage),{mode:0o600});
+  renameSync(usageFile+'.tmp',usageFile);
+}
 const joinCode=process.env.ANNASTUDY_JOIN_CODE?.trim().toLowerCase() || '';
 const smtpUser=process.env.ANNASTUDY_SMTP_USER || '';
 const smtpPassword=process.env.ANNASTUDY_SMTP_PASSWORD || '';
@@ -68,9 +88,18 @@ function passwordHash(value,saltValue){return scryptSync(value,Buffer.from(saltV
 function safeEqual(a,b){const x=Buffer.from(a,'hex'),y=Buffer.from(b,'hex');return x.length===y.length && timingSafeEqual(x,y);}
 function emailAddress(value){return typeof value==='string' && value.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())?value.trim().toLowerCase():'';}
 function displayName(value){return typeof value==='string' && /^[\p{L}\p{M} .'-]{1,40}$/u.test(value.trim())?value.trim():'';}
+function firstName(value){return typeof value==='string' && /^[\p{L}\p{M}'-]{1,40}$/u.test(value.trim())?value.trim():'';}
+function lastInitial(value){return typeof value==='string' && /^\p{L}$/u.test(value.trim())?value.trim().toUpperCase():'';}
+function readablePassword(){
+  const consonants='bcdfghjklmnpqrstvwxyz',vowels='aeiou';
+  let phrase='';
+  for(let i=0;i<3;i++)phrase+=consonants[randomInt(consonants.length)]+vowels[randomInt(vowels.length)]+
+    consonants[randomInt(consonants.length)]+vowels[randomInt(vowels.length)];
+  return phrase;
+}
 function createCredentials(role,id,email){
   const username=role+'-'+randomBytes(5).toString('hex');
-  const secret=randomBytes(18).toString('base64url');
+  const secret=readablePassword();
   const accountSalt=randomBytes(16).toString('hex');
   return {username,secret,stored:{role,studentId:id,email,salt:accountSalt,hash:passwordHash(secret,accountSalt)}};
 }
@@ -84,12 +113,15 @@ const sessions = new Map();
 const failed = new Map();
 const requests = new Map();
 const pendingEmails = new Set();
+const teacherInvites = new Map();
 const windowMs = 15*60*1000;
 const expiresIn = 12*60*60*1000;
+const idleMs = Number(process.env.ANNASTUDY_IDLE_MS || 2*60*60*1000);
 function sweep(now) {
-  for (const [token,session] of sessions) if (session.expiry<=now) sessions.delete(token);
+  for (const [token,session] of sessions) if (session.expiry<=now || session.lastSeen+idleMs<=now) sessions.delete(token);
   for (const [ip,record] of failed) if (record.until<=now) failed.delete(ip);
   for (const [ip,record] of requests) if (record.until<=now) requests.delete(ip);
+  for (const [user,record] of teacherInvites) if (record.until<=now) teacherInvites.delete(user);
 }
 
 async function readJson(req) {
@@ -223,8 +255,8 @@ createServer(async (req,res) => {
     res.statusCode = status;
     res.end(body===undefined ? undefined : JSON.stringify(body));
   };
-  if (req.headers.origin !== origin) return send(403,{error:'Origin denied'});
-  res.setHeader('Access-Control-Allow-Origin',origin);
+  if (!origins.has(req.headers.origin)) return send(403,{error:'Origin denied'});
+  res.setHeader('Access-Control-Allow-Origin',req.headers.origin);
   res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
   res.setHeader('Access-Control-Allow-Methods','POST, DELETE, OPTIONS');
   if (req.method==='OPTIONS') return send(204);
@@ -253,7 +285,7 @@ createServer(async (req,res) => {
       const id=randomBytes(16).toString('hex');
       const student=createCredentials('student',id,studentEmail);
       const parent=createCredentials('parent',id,parentEmail);
-      const link='https://www.fireboltservices.com/annastudy/';
+      const link=siteUrl;
       const parentLink=link+'?parent';
       try{
         await outbound.verify?.();
@@ -292,14 +324,24 @@ createServer(async (req,res) => {
       const token = randomBytes(32).toString('base64url');
       const role=registered?.role || (username==='parent'?'parent':'student');
       const studentId=registered?.studentId || 'anna';
-      sessions.set(token,{expiry:now+expiresIn,username,role,studentId});
-      return send(200,username==='Anna' ? {token,accountId:'anna',browserKey:guestBrowser(login.browserKey) ? login.browserKey : issueGuestToken()} : {token,accountId:studentId,role});
+      const newSession={expiry:now+expiresIn,lastSeen:now,username,role,studentId};
+      sessions.set(token,newSession);
+      recordUse(newSession,now);
+      return send(200,username==='Anna' ? {token,accountId:'anna',browserKey:guestBrowser(login.browserKey) ? login.browserKey : issueGuestToken()} :
+        {token,accountId:studentId,role});
     }
     const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     const session = sessions.get(token);
     if (!session) return send(401,{error:'Sign in to sync progress.'});
+    session.lastSeen=now;
     if (req.url==='/login' && req.method==='DELETE') {
       sessions.delete(token);
+      return send(204);
+    }
+    if(req.url==='/heartbeat' && req.method==='POST'){
+      const elapsed=session.lastPulse?Math.min(60,Math.round((now-session.lastPulse)/1000)):0;
+      session.lastPulse=now;
+      recordUse(session,now,elapsed);
       return send(204);
     }
     if (req.url==='/report' && req.method==='POST') {
@@ -307,11 +349,76 @@ createServer(async (req,res) => {
       const owned=studentState(session.studentId);
       return send(200,{records:owned.records,activity:owned.activity || [],extras:owned.extras || {}});
     }
+    if (req.url==='/student-shares' && req.method==='POST') {
+      if(session.role!=='student')return send(403,{error:'Student access required.'});
+      const rows=Object.entries(accounts.shares).flatMap(([teacher,students])=>students?.[session.studentId] ?
+        [{email:accounts.users[teacher]?.email,firstName:students[session.studentId].firstName,
+          lastInitial:students[session.studentId].lastInitial}] : []).filter(row=>row.email);
+      return send(200,{shares:rows});
+    }
+    if (req.url==='/share-teacher' && req.method==='POST') {
+      if(session.role!=='student')return send(403,{error:'Student access required.'});
+      const input=await readJson(req);
+      const given=firstName(input?.firstName),initial=lastInitial(input?.lastInitial);
+      const email=emailAddress(input?.teacherEmail);
+      if(!given || !initial || !email)return send(400,{error:'Enter a first name, one last initial, and a teacher email address.'});
+      let teacher=Object.entries(accounts.users).find(([,user])=>user.role==='teacher' && user.email===email)?.[0];
+      if(teacher && accounts.shares[teacher]?.[session.studentId])
+        return send(200,{message:'This teacher already has ongoing access.'});
+      const current=Object.values(accounts.shares).filter(students=>students?.[session.studentId]).length;
+      if(current>=5)return send(400,{error:'You can share with up to five teachers. Remove one before adding another.'});
+      const inviteLimit=teacherInvites.get(session.username)||{tries:0,until:now+86400000};
+      if(inviteLimit.tries>=5)return send(429,{error:'You have reached the daily teacher invitation limit.'});
+      if(!outbound)return send(503,{error:'Teacher invitations are temporarily unavailable.'});
+      if(pendingEmails.has(email))return send(429,{error:'An invitation to that email is already being sent.'});
+      pendingEmails.add(email);
+      try{
+        const newTeacher=teacher?null:createCredentials('teacher','demo-'+randomBytes(16).toString('hex'),email);
+        const link=siteUrl+'?teacher';
+        await outbound.sendMail({from:smtpUser || 'test@example.com',to:email,
+          subject:'Apothecary Quest teacher progress invitation',
+          text:newTeacher ? `A student who identifies as ${given} ${initial}. invited you to see their Apothecary Quest progress.\n\nTeacher dashboard: ${link}\nUsername: ${newTeacher.username}\nPassword: ${newTeacher.secret}\n\nThis login shows only students who choose to share with you. The teacher preview lets you practice without changing their progress. Questions: davidbowmanbyu@gmail.com\n` :
+            `A student who identifies as ${given} ${initial}. has shared Apothecary Quest progress with your existing teacher account.\n\nTeacher dashboard: ${link}\n\nUse your existing teacher login. Questions: davidbowmanbyu@gmail.com\n`});
+        inviteLimit.tries++;teacherInvites.set(session.username,inviteLimit);
+        if(newTeacher){teacher=newTeacher.username;accounts.users[teacher]=newTeacher.stored;}
+        accounts.shares[teacher] ||= {};
+        accounts.shares[teacher][session.studentId]={firstName:given,lastInitial:initial,sharedAt:now};
+        saveAccounts();
+        return send(200,{message:'Invitation sent. The teacher will have ongoing access until you remove it.'});
+      }catch(error){
+        console.error('AnnaStudy teacher invitation failed:',error.code || error.name);
+        return send(503,{error:'The invitation could not be sent. Please try again later.'});
+      }finally{pendingEmails.delete(email);}
+    }
+    if (req.url==='/revoke-teacher' && req.method==='POST') {
+      if(session.role!=='student')return send(403,{error:'Student access required.'});
+      const input=await readJson(req);
+      const email=emailAddress(input?.teacherEmail);
+      const teacher=Object.entries(accounts.users).find(([,user])=>user.role==='teacher' && user.email===email)?.[0];
+      if(!teacher || !accounts.shares[teacher]?.[session.studentId])return send(404,{error:'No sharing with that teacher was found.'});
+      delete accounts.shares[teacher][session.studentId];
+      saveAccounts();
+      return send(200,{message:'Teacher access removed.'});
+    }
+    if (req.url==='/teacher-students' && req.method==='POST') {
+      if(session.role!=='teacher')return send(403,{error:'Teacher access required.'});
+      return send(200,{students:Object.entries(accounts.shares[session.username]||{}).map(([studentId,share])=>({
+        studentId,firstName:share.firstName,lastInitial:share.lastInitial,sharedAt:share.sharedAt}))});
+    }
+    if (req.url==='/teacher-report' && req.method==='POST') {
+      if(session.role!=='teacher')return send(403,{error:'Teacher access required.'});
+      const input=await readJson(req);
+      const studentId=input?.studentId;
+      if(typeof studentId!=='string' || !Object.hasOwn(accounts.shares[session.username]||{},studentId))
+        return send(403,{error:'This student has not shared progress with you.'});
+      const owned=studentState(studentId);
+      return send(200,{records:owned.records,activity:owned.activity||[],extras:owned.extras||{}});
+    }
     if (req.url==='/progress' && req.method==='POST') {
-      if (session.role!=='student') return send(403,{error:'Student access required.'});
+      if (session.role!=='student' && session.role!=='teacher') return send(403,{error:'Student or teacher preview access required.'});
       const input=await readJson(req);
       const studentId=session.studentId;
-      const browser=studentId==='anna'?guestBrowser(input?.browserKey):'';
+      const browser=session.role==='student' && studentId==='anna'?guestBrowser(input?.browserKey):'';
       const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,browser,false,studentState(studentId));
       saveProgress(updated,studentId);
       return send(200,{records:updated.records,beds:updated.beds,extras:updated.extras,acknowledged,usageAcknowledged});

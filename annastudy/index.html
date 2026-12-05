@@ -144,8 +144,12 @@ const drugs = rows.map(([quest, names, generic, category], id) => ({
   source:drug.source, section:drug.section, schedule:drug.schedule||'Schedule not transcribed', form:drug.form||'See teacher sheet'
 })))).sort((a,b)=>a.id-b.id);
 const key = 'apothecary-quest-v1';
+const search=new URLSearchParams(location.search);
+const teacherView=search.has('teacher');
+const teacherDemoView=search.has('teacher-demo');
 let accountId='';
-try {accountId=sessionStorage.getItem('apothecary-account') || (sessionStorage.getItem('apothecary-session')?'anna':'');}catch{}
+try {accountId=teacherDemoView?sessionStorage.getItem('apothecary-teacher-demo')||'':
+  sessionStorage.getItem('apothecary-account') || (sessionStorage.getItem('apothecary-session')?'anna':'');}catch{}
 const browserKeyStorage='apothecary-browser-key-v1';
 const localStorage={
   getItem(name){if(name===browserKeyStorage)return window.localStorage.getItem(name);return accountId?window.localStorage.getItem(accountId==='anna'?name:accountId+':'+name):null;},
@@ -153,7 +157,7 @@ const localStorage={
   removeItem(name){if(name===browserKeyStorage)return window.localStorage.removeItem(name);if(accountId)window.localStorage.removeItem(accountId==='anna'?name:accountId+':'+name);}
 };
 const activityKey = 'apothecary-pending-activity-v1';
-const parentView = new URLSearchParams(location.search).has('parent');
+const parentView = search.has('parent');
 let pendingActivity = [];
 const usageKey='apothecary-pending-usage-v1';
 let pendingUsage=[];
@@ -242,12 +246,13 @@ function home() {
       <button class="primary" id="interact" disabled>Enter</button></div></div>
     </section>
     <details class="quest-list" id="quest-shortcuts"><summary>Choose a quest from a list</summary><div class="grid">${questCards()}</div><button id="mentor-shortcut">Visit the Guild Mentor</button></details>
+    ${teacherDemoView?'<section class="panel"><strong>Teacher practice</strong> · This is your own practice space. It does not change any student’s progress. <a href="?teacher">Return to teacher dashboard</a>.</section>':''}
     <section class="panel"><div class="row spread"><div><h2>Guild progress</h2><p class="muted">${mastered()} of ${drugs.length} drugs mastered · ${waiting} due for review</p><p>${earnedSeeds()} total seeds earned · ${availableSeeds()} available</p></div>
-    <div class="row"><button id="garden">🌱 Homestead garden</button><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button><button id="definitions">Explain in your own words</button><button id="cases">Pharmacy cases</button><button class="primary" id="boss">Boss test with Sarah</button></div></div>
+    <div class="row"><button id="garden">🌱 Homestead garden</button><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button><button id="definitions">Explain in your own words</button><button id="cases">Pharmacy cases</button><button class="primary" id="boss">Boss test with Sarah</button>${teacherDemoView?'':'<button id="share-teacher">Share progress with a teacher</button>'}</div></div>
     <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
     <p class="muted">Match a brand and generic name in separate rounds. Match them again at least 24 hours later to earn mastery.</p>
     ${storageOK ? '' : '<p role="status">This browser could not save progress. You can still play in this tab.</p>'}</section>
-    <footer>Course-packet practice · <a href="?parent">Parent portal</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;
+    <footer>Course-packet practice · <a href="?parent">Parent portal</a> · <a href="?teacher">Teacher portal</a> · <a href="guide.html">Student and parent guide</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;
   rank();
   main.querySelectorAll('[data-quest]').forEach(btn => btn.onclick = () => quest(Number(btn.dataset.quest)));
   document.querySelector('#review').onclick = () => start(drugs.filter(due).slice(0,8), 'review', 'Due review');
@@ -256,6 +261,7 @@ function home() {
   document.querySelector('#cases').onclick = () => start(pharmacyCases,'cases','Pharmacy cases');
   document.querySelector('#mixed').onclick = () => start(mix(drugs).slice(0,8), 'facts', 'Mixed challenge');
   document.querySelector('#garden').onclick = openGarden;
+  if(!teacherDemoView)document.querySelector('#share-teacher').onclick=()=>openTeacherSharing();
   document.querySelector('#mentor-shortcut').onclick = mentorDesk;
   mountWorld();
 }
@@ -682,12 +688,13 @@ function rememberBrowser(value) {
 }
 let syncTimer, pendingSync = false, syncing = false;
 let syncStatus = '';
-try { sessionToken = sessionStorage.getItem('apothecary-session') || ''; } catch {}
+try { sessionToken = sessionStorage.getItem(teacherDemoView?'apothecary-teacher-session':'apothecary-session') || ''; } catch {}
 function setSession(token) {
   sessionToken = token;
   try {
-    if (token) sessionStorage.setItem('apothecary-session',token);
-    else sessionStorage.removeItem('apothecary-session');
+    const name=teacherDemoView?'apothecary-teacher-session':'apothecary-session';
+    if (token) sessionStorage.setItem(name,token);
+    else sessionStorage.removeItem(name);
   } catch {}
   account.textContent = token ? 'Account' : 'Sign in';
   logout.hidden = !token;
@@ -698,6 +705,10 @@ async function api(path,payload,method='POST') {
   if (sessionToken) headers.Authorization='Bearer '+sessionToken;
   return fetch(syncEndpoint+path,{method,headers,body:payload ? JSON.stringify(payload) : undefined,
     signal:AbortSignal.timeout(12000)});
+}
+async function heartbeat(token){
+  if(!token || document.visibilityState!=='visible')return;
+  try{await fetch(syncEndpoint+'/heartbeat',{method:'POST',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(12000)});}catch{}
 }
 function scheduleSync() {
   if (!syncEndpoint || !sessionToken) return;
@@ -772,12 +783,13 @@ function acknowledgeUsage(data,sentUsage) {
   if (pendingUsage.length) pendingSync=true;
 }
 function openAccount() {
+  if(teacherDemoView && !sessionToken){location.href='?teacher';return;}
   stopWorld();
   main.innerHTML = `${sessionToken?'<button id="account-back">← Quest map</button>':''}<section class="panel"><h2>${sessionToken?'Your account':'Sign in to Apothecary Quest'}</h2>
     <p id="sync-status" role="status">${esc(syncStatus)}</p>
     ${sessionToken ? '<div class="row"><button id="sync-now" class="primary">Sync now</button><button id="sign-out">Log out</button></div>' :
       '<form class="answers" id="sign-in"><div><label for="username">Username</label><input id="username" autocomplete="username" autocapitalize="none" required></div><div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div><div><button class="primary">Sign in</button></div></form><button id="show-request">Request a new user</button>'}</section>
-    <footer><a href="?parent">Parent portal</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;
+    <footer><a href="?parent">Parent portal</a> · <a href="?teacher">Teacher portal</a> · <a href="guide.html">Student and parent guide</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;
   if(sessionToken)document.querySelector('#account-back').onclick=home;
   if (sessionToken) {
     document.querySelector('#sync-now').onclick=syncProgress;
@@ -821,7 +833,7 @@ function openRequestAccess(){
       <label>Class join code<input name="joinCode" maxlength="80" autocomplete="off" required></label>
       <div class="panel"><h3>Privacy and project agreement</h3>
         <p>Apothecary Quest is a fun side project Anna’s dad made to help her study. I’m happy to share it with classmates it might help. It may disappear at any time and is not a reliable study or medical reference.</p>
-        <p>Please use only a first name or alias. The form collects the student and parent email addresses to send separate logins. The game saves study progress and usage, cycles practice based on demonstrated mastery, and gives the linked parent a dashboard showing only that student’s activity. No classmates can see your progress.</p>
+        <p>Please use only a first name or alias. The form collects the student and parent email addresses to send separate logins. The game saves study progress and usage, cycles practice based on demonstrated mastery, and gives the linked parent a dashboard showing only that student’s activity. A teacher sees progress only if the student chooses to share it.</p>
         <p>Read the <a href="privacy.html" target="_blank" rel="noopener">full privacy notice</a>. Questions, feature requests, or data removal: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a>.</p>
         <label class="check-row"><input name="agreed" type="checkbox" required> I agree to the privacy notice and understand this is an informal side project.</label></div>
       <button class="primary">Submit request</button>
@@ -854,12 +866,12 @@ async function logOut() {
   pendingSync=false;
   setSession('');
   accountId='';
-  try{sessionStorage.removeItem('apothecary-account');}catch{}
+  try{sessionStorage.removeItem(teacherDemoView?'apothecary-teacher-demo':'apothecary-account');}catch{}
   syncStatus='Logged out.';
-  location.reload();
+  if(teacherDemoView)location.href='?teacher';else location.reload();
   await revocation;
 }
-if (syncEndpoint && !parentView) {
+if (syncEndpoint && !parentView && !teacherView) {
   account.hidden=false;
   logout.onclick=logOut;
   account.onclick=openAccount;
@@ -870,6 +882,8 @@ if (syncEndpoint && !parentView) {
     if (document.visibilityState==='visible') scheduleSync();
   });
   scheduleSync();
+  heartbeat(sessionToken);
+  setInterval(()=>heartbeat(sessionToken),60000);
 }
 const districts = [
   {name:'Coppergate Village',sky:'#25403d',grass:'#5b804f',path:'#b39664',roof:'#b56343',ink:'#ffd48e',sites:[0,1,2,3]},
@@ -1185,6 +1199,7 @@ function parentLogin(message='') {
     try {
       const result=await parentRequest('/login','POST',{username:form.querySelector('#parent-user').value,password:form.querySelector('#parent-pass').value});
       parentToken=result.token;
+      heartbeat(parentToken);
       await loadParentReport();
     } catch (error) {
       parentToken='';
@@ -1266,6 +1281,7 @@ async function loadParentReport() {
   focusTitle();
 }
 if (parentView) parentLogin();
+if(parentView)setInterval(()=>heartbeat(parentToken),60000);
 ;(() => {
   if (parentView) return;
   const readable = () => Boolean(sessionToken && accountId);
@@ -1500,5 +1516,6 @@ if (parentView) parentLogin();
 
 </script>
 <script src="./expansion.js?v=coach-20261205"></script>
+<script src="./teacher.js"></script>
 </body>
 </html>

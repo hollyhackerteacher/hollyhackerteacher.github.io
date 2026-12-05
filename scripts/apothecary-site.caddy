@@ -1,0 +1,6 @@
+apothecaryquest.fireboltservices.com {
+    rewrite * /annastudy{uri}
+    reverse_proxy https://www.fireboltservices.com {
+        header_up Host www.fireboltservices.com
+    }
+}

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -60,7 +60,7 @@ test('older progress survives expanded sync and parent report includes new activ
     const response=await fetch('http://127.0.0.1:'+port+path,{method:'POST',
       headers:{Origin:'https://www.fireboltservices.com','Content-Type':'application/json',
         ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
-    return {status:response.status,data:await response.json()};
+    return {status:response.status,data:response.status===204?null:await response.json()};
   };
   try{
     let login;
@@ -119,7 +119,7 @@ test('class requests issue separate logins and isolate student and parent data',
     const response=await fetch('http://127.0.0.1:'+port+path,{method:'POST',
       headers:{Origin:'https://www.fireboltservices.com','Content-Type':'application/json',
         ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
-    return {status:response.status,data:await response.json()};
+    return {status:response.status,data:response.status===204?null:await response.json()};
   };
   const form=(number,joinCode='CaTaLySt')=>({studentFirstName:'Learner',studentEmail:`student${number}@example.com`,
     parentFirstName:'Parent',parentEmail:`parent${number}@example.com`,joinCode,agreed:true});
@@ -130,6 +130,10 @@ test('class requests issue separate logins and isolate student and parent data',
       catch{await new Promise(resolve=>setTimeout(resolve,75));}
     }
     assert.ok(ready);
+    const newOrigin=await fetch('http://127.0.0.1:'+port+'/login',{method:'OPTIONS',
+      headers:{Origin:'https://apothecaryquest.fireboltservices.com','Access-Control-Request-Method':'POST'}});
+    assert.equal(newOrigin.status,204);
+    assert.equal(newOrigin.headers.get('access-control-allow-origin'),'https://apothecaryquest.fireboltservices.com');
     assert.equal((await request('/request-access',form(1,'incorrect'))).status,400);
     assert.equal((await request('/request-access',form(1))).status,200);
     assert.equal((await request('/request-access',form(2))).status,200);
@@ -137,24 +141,80 @@ test('class requests issue separate logins and isolate student and parent data',
     assert.equal(messages.length,4);
     const loginFrom=message=>({username:message.text.match(/Username: ([^\n]+)/)[1],
       password:message.text.match(/Password: ([^\n]+)/)[1]});
+    assert.ok(messages.every(message=>/^[a-z]{12}$/.test(loginFrom(message).password)));
     const [studentA,parentA,studentB,parentB]=await Promise.all(messages.map(message=>request('/login',loginFrom(message))));
     assert.ok([studentA,parentA,studentB,parentB].every(login=>login.status===200));
     assert.equal(studentA.data.accountId,parentA.data.accountId);
     assert.equal(studentB.data.accountId,parentB.data.accountId);
     assert.notEqual(studentA.data.accountId,studentB.data.accountId);
-    const progress=await request('/progress',{records:{36:{stage:2,due:Date.now()}},beds:Array(8).fill(null)},studentA.data.token);
+    const progress=await request('/progress',{studentId:studentB.data.accountId,records:{36:{stage:2,due:Date.now()}},beds:Array(8).fill(null)},studentA.data.token);
     assert.equal(progress.status,200);
     const studentBProgress=await request('/progress',{records:{},beds:Array(8).fill(null)},studentB.data.token);
     assert.equal(studentBProgress.status,200);
     assert.equal(studentBProgress.data.records[36],undefined);
-    assert.equal((await request('/report',{},parentA.data.token)).data.records[36].stage,2);
-    assert.equal((await request('/report',{},parentB.data.token)).data.records[36],undefined);
+    assert.equal((await request('/report',{studentId:studentB.data.accountId},parentA.data.token)).data.records[36].stage,2);
+    assert.equal((await request('/report',{studentId:studentA.data.accountId},parentB.data.token)).data.records[36],undefined);
     assert.equal((await request('/report',{},studentA.data.token)).status,403);
     assert.equal((await request('/progress',{records:{},beds:[]},parentA.data.token)).status,403);
     assert.equal((await request('/guest-progress',{browserKey:'x',usage:[]})).status,401);
+    const invite=await request('/share-teacher',{firstName:'Mira',lastInitial:'Q',teacherEmail:'teacher@example.com'},studentA.data.token);
+    assert.equal(invite.status,200);
+    const teacherMail=JSON.parse(readFileSync(mailFile,'utf8').trim().split('\n').at(-1));
+    assert.match(teacherMail.text,/Mira Q\./);
+    assert.match(loginFrom(teacherMail).password,/^[a-z]{12}$/);
+    const teacher=await request('/login',loginFrom(teacherMail));
+    assert.equal(teacher.data.role,'teacher');
+    const listed=await request('/teacher-students',{},teacher.data.token);
+    assert.deepEqual(listed.data.students.map(row=>row.studentId),[studentA.data.accountId]);
+    assert.equal(listed.data.students[0].firstName,'Mira');
+    assert.equal((await request('/teacher-report',{studentId:studentA.data.accountId},teacher.data.token)).data.records[36].stage,2);
+    assert.equal((await request('/teacher-report',{studentId:studentB.data.accountId},teacher.data.token)).status,403);
+    assert.equal((await request('/teacher-students',{},parentA.data.token)).status,403);
+    const demo=await request('/progress',{records:{42:{stage:1,due:Date.now()}},beds:Array(8).fill(null)},teacher.data.token);
+    assert.equal(demo.status,200);
+    assert.equal((await request('/teacher-report',{studentId:studentA.data.accountId},teacher.data.token)).data.records[42],undefined);
+    assert.equal((await request('/share-teacher',{firstName:'Lina',lastInitial:'R',teacherEmail:'teacher@example.com'},studentB.data.token)).status,200);
+    assert.equal((await request('/teacher-students',{},teacher.data.token)).data.students.length,2);
+    assert.equal((await request('/revoke-teacher',{teacherEmail:'teacher@example.com'},studentA.data.token)).status,200);
+    assert.equal((await request('/teacher-report',{studentId:studentA.data.accountId},teacher.data.token)).status,403);
+    assert.equal((await request('/teacher-students',{},teacher.data.token)).data.students.length,1);
+    assert.equal((await request('/heartbeat',{},studentA.data.token)).status,204);
+    assert.equal((await request('/heartbeat',{},parentA.data.token)).status,204);
+    assert.equal((await request('/heartbeat',{},teacher.data.token)).status,204);
+    const summary=execFileSync(process.execPath,[fileURLToPath(new URL('../scripts/annastudy-usage-report.mjs',import.meta.url))],
+      {cwd:fileURLToPath(root),env:{...process.env,ANNASTUDY_DATA:directory},encoding:'utf8'});
+    assert.match(summary,/Students: 2 active account\(s\)/);
+    assert.match(summary,/Parents: 2 active account\(s\)/);
+    assert.match(summary,/Teachers: 1 active account\(s\)/);
+    assert.doesNotMatch(summary,/student1@example.com|teacher@example.com/);
     assert.equal(JSON.parse(readFileSync(join(directory,'progress.json'),'utf8')).records[0].stage,3);
   }finally{
     child.kill();
     rmSync(directory,{recursive:true,force:true});
   }
+});
+
+test('idle student sessions expire on the server',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'annastudy-idle-'));
+  const port=await freePort();
+  const child=spawn(process.execPath,[fileURLToPath(new URL('../scripts/annastudy-sync.mjs',import.meta.url))],{
+    cwd:fileURLToPath(root),env:{...process.env,ANNASTUDY_PASSWORD:'test-student',ANNASTUDY_DATA:directory,
+      ANNASTUDY_IDLE_MS:'500',PORT:String(port)},stdio:'ignore'
+  });
+  const request=async(path,body,token='')=>{
+    const response=await fetch('http://127.0.0.1:'+port+path,{method:'POST',
+      headers:{Origin:'https://www.fireboltservices.com','Content-Type':'application/json',
+        ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+    return {status:response.status,data:await response.json()};
+  };
+  try{
+    let login;
+    for(let i=0;i<40;i++){
+      try{login=await request('/login',{username:'Anna',password:'test-student'});break;}
+      catch{await new Promise(resolve=>setTimeout(resolve,75));}
+    }
+    assert.equal(login?.status,200);
+    await new Promise(resolve=>setTimeout(resolve,650));
+    assert.equal((await request('/progress',{records:{},beds:Array(8).fill(null)},login.data.token)).status,401);
+  }finally{child.kill();rmSync(directory,{recursive:true,force:true});}
 });

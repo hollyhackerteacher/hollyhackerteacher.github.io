@@ -327,7 +327,14 @@ openGarden=function(){
 };
 function matchingGame(id){
   stopWorld();
-  const source=villageGroup(id),chosen=mix(source).slice(0,Math.min(4,source.length));
+  const source=villageGroup(id),chosen=[],labels=new Set();
+  for(const drug of mix(source)){
+    const pair=[drug.brands[0],drug.generic].map(label=>label.trim().toLowerCase());
+    if(pair.some(label=>labels.has(label)))continue;
+    chosen.push(drug);
+    pair.forEach(label=>labels.add(label));
+    if(chosen.length===4)break;
+  }
   if(!chosen.length)return openVillage(id);
   const cards=mix(chosen.flatMap(d=>[{id:d.id,label:d.brands[0],kind:'brand'},{id:d.id,label:d.generic,kind:'generic'}]));
   const found=new Set();let first=null,tries=0;

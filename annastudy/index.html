@@ -1266,8 +1266,239 @@ async function loadParentReport() {
   focusTitle();
 }
 if (parentView) parentLogin();
+;(() => {
+  if (parentView) return;
+  const readable = () => Boolean(sessionToken && accountId);
+  const share = document.createElement('button');
+  share.id = 'email-progress';
+  share.type = 'button';
+  share.textContent = 'Email my progress';
+  share.hidden = !readable();
+  logout.before(share);
+
+  const snapshotText = ({recipient='', learner='', list=drugs, now=Date.now(), getStage=stage, isDue=due, questList=quests}={}) => {
+    const rollup = list => ({
+      total:list.length, mastered:list.filter(d=>getStage(d.id)===3).length,
+      studying:list.filter(d=>getStage(d.id)>0 && getStage(d.id)<3).length,
+      due:list.filter(isDue).length
+    });
+    const total=rollup(list);
+    const groups=questList.map(([name],id)=>({name,...rollup(list.filter(d=>d.quest===id))})).filter(g=>g.total);
+    if (list.some(d=>d.quest>=10)) {
+      const original=list.filter(d=>d.quest<10);
+      const teacher=questList.slice(10).map(([name],i)=>({name,...rollup(list.filter(d=>d.quest===i+10))})).filter(g=>g.total);
+      groups.splice(0,groups.length,...(original.length ? [{name:'Original anti-infectives',...rollup(original)}] : []),...teacher);
+    }
+    const focus=[...groups].filter(g=>g.due>0).sort((a,b)=>b.due-a.due)[0]
+      || [...groups].filter(g=>g.studying>0).sort((a,b)=>b.studying-a.studying)[0];
+    const next=focus
+      ? (focus.due ? 'Review due items in ' : 'Continue name matching in ')+focus.name+'.'
+      : total.mastered===total.total && total.total>0 ? 'Keep skills fresh with a mixed review.'
+      : 'Choose one village and start with a short name-matching round.';
+    return [
+      recipient ? 'Hi '+recipient+',' : 'Hello,', '',
+      'Here is my Apothecary Quest study progress' + (learner ? ' ('+learner+')' : '') + '.', '',
+      'LEARNER PROGRESS REPORT', 'As of: '+new Date(now).toLocaleDateString(),
+      'Mastered: '+total.mastered+' of '+total.total,
+      'Learning: '+total.studying,
+      'Due for review: '+total.due, '',
+      'BY STUDY AREA',
+      ...groups.map(g=>'- '+g.name+': '+g.mastered+'/'+g.total+' mastered; '+g.studying+' learning; '+g.due+' due'),
+      '', 'SUGGESTED NEXT STEP', next, '',
+      'This is a snapshot of progress available on this device, including progress synced here. It is not a course grade.',
+      'Mastery means matching brand and generic names in separate rounds and repeating after at least 24 hours.'
+    ].join('\n');
+  };
+
+  let dialog;
+  const setSessionBeforeReport=setSession;
+  setSession=function(token){
+    if(dialog&&token!==sessionToken)dialog.close();
+    setSessionBeforeReport(token);
+    share.hidden=!readable();
+  };
+  share.onclick = () => {
+    if (!readable() || dialog) return;
+    const owner=accountId, token=sessionToken;
+    const stillOwner=()=>readable() && accountId===owner && sessionToken===token;
+    dialog=document.createElement('dialog');
+    dialog.setAttribute('aria-labelledby','learner-email-heading');
+    Object.assign(dialog.style,{width:'min(92vw, 40rem)',maxHeight:'90vh',overflow:'auto'});
+    dialog.innerHTML=`<h2 id="learner-email-heading">Email my progress</h2>
+      <p>Review this report, then open a draft in your email app. Nothing is sent until you send it there.</p>
+      <form id="learner-email-form" class="answers" autocomplete="off">
+        <label>Recipient’s name<input id="learner-recipient-name" maxlength="50" autocomplete="off" required></label>
+        <label>Recipient’s email<input id="learner-recipient-email" type="email" maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+        <label>Your name or alias (optional)<input id="learner-report-name" maxlength="50" autocomplete="off"></label>
+        <label>Report preview<textarea id="learner-report-preview" rows="9" readonly></textarea></label>
+        <p class="muted">The game doesn’t store these names or the recipient’s email. Your email app may save the draft.</p>
+        <div class="row"><button class="primary" type="submit">Open email draft</button>
+        <button type="button" id="learner-copy-report">Copy report text</button>
+        <button type="button" id="learner-close-report">Close</button></div>
+        <p id="learner-report-status" role="status"></p>
+      </form>`;
+    const current=dialog;
+    const fields=id=>current.querySelector('#learner-'+id);
+    const form=fields('email-form'), preview=fields('report-preview'), status=fields('report-status');
+    const recipient=fields('recipient-name'), email=fields('recipient-email'), learner=fields('report-name');
+    const clear=()=>{
+      form.reset();
+      preview.value='';
+      current.remove();
+      if(dialog===current)dialog=null;
+    };
+    const render=()=>{
+      if(!stillOwner()){current.close();clear();return false;}
+      preview.value=snapshotText({recipient:recipient.value.trim(),learner:learner.value.trim()});
+      return true;
+    };
+    current.addEventListener('close',clear,{once:true});
+    fields('close-report').onclick=()=>current.close();
+    form.addEventListener('input',render);
+    email.addEventListener('input',()=>email.setCustomValidity(''));
+    fields('copy-report').onclick=async()=>{
+      if(!render())return;
+      try {
+        await navigator.clipboard.writeText(preview.value);
+        if(stillOwner() && current.isConnected)status.textContent='Report text copied. You can paste it into an email.';
+      } catch {
+        if(!stillOwner() || !current.isConnected)return;
+        preview.focus(); preview.select();
+        status.textContent='Select and copy the report text, then paste it into an email.';
+      }
+    };
+    form.onsubmit=event=>{
+      event.preventDefault();
+      if(!render())return;
+      const address=email.value.trim();
+      const valid=/^[A-Za-z0-9._+%'-]+@[A-Za-z0-9.-]+$/.test(address);
+      if(!valid){email.setCustomValidity('Enter one email address.');email.reportValidity();return;}
+      if(!recipient.value.trim()){recipient.focus();status.textContent='Enter the recipient’s name.';return;}
+      const [user,domain]=address.split('@');
+      const draft=document.createElement('a');
+      try {
+        draft.href='mailto:'+encodeURIComponent(user)+'@'+domain
+          +'?subject='+encodeURIComponent('Apothecary Quest learner progress report')
+          +'&body='+encodeURIComponent(preview.value.replace(/\n/g,'\r\n'));
+      } catch {
+        status.textContent='The draft could not open. You can copy the report text instead.';
+        return;
+      }
+      status.textContent='If no draft opens, copy the report text and paste it into your email app.';
+      draft.click();
+    };
+    document.body.append(current);
+    render();
+    current.showModal();
+    recipient.focus();
+  };
+  window.addEventListener('pagehide',()=>{ if(dialog) dialog.close(); });
+})();
+;(() => {
+  'use strict';
+  const coachKey='apothecary-study-coach-v1';
+  const week=7*86400000;
+  const labels={names:'Name practice',review:'Due review',facts:'Drug facts'};
+  const hasMode=mode=>Object.hasOwn(labels,mode);
+  const scoredEvents=(rows,now)=>[...new Map(rows.filter(event=>event&&
+    typeof event.id==='string'&&event.completed===true&&hasMode(event.mode)&&
+    Number.isFinite(event.finished)&&event.finished>=now-2*week&&event.finished<=now&&Array.isArray(event.areas))
+    .map(event=>[event.id,{id:event.id,mode:event.mode,finished:event.finished,completed:true,
+      areas:Array.from(event.areas,p=>Array.isArray(p)&&Number.isInteger(p[0])&&Number.isInteger(p[1])&&p[0]>=0&&p[1]>=p[0]?p.slice(0,2):[0,0])}])).values()]
+    .sort((a,b)=>a.finished-b.finished).slice(-100);
+  const getHistory=()=>{
+    if(!accountId||!sessionToken)return [];
+    let saved=[];
+    try{const parsed=JSON.parse(localStorage.getItem(coachKey));if(Array.isArray(parsed))saved=parsed;}catch{}
+    return scoredEvents([...saved,...pendingUsage],Date.now());
+  };
+  const recordWithoutCoach=recordUsage;
+  recordUsage=function(completed=false){
+    recordWithoutCoach(completed);
+    if(completed&&sessionToken&&accountId&&hasMode(mode)){
+      try{localStorage.setItem(coachKey,JSON.stringify(getHistory()));}catch{}
+    }
+  };
+  const add=(pair,other)=>{pair[0]+=other?.[0]||0;pair[1]+=other?.[1]||0;};
+  const percent=([right,asked])=>Math.round(100*right/asked);
+  function coachAdvice(groups,history,now){
+    const recent=history.filter(event=>event.finished>=now-week);
+    const scores=groups.map(group=>{
+      const pair=[0,0];
+      for(const event of recent)for(const id of group.areas)add(pair,event.areas[id]);
+      return {...group,pair};
+    });
+    const waiting=scores.filter(g=>g.waiting).sort((a,b)=>b.waiting-a.waiting)[0];
+    const missed=scores.filter(g=>g.pair[1]>=5&&g.pair[0]<g.pair[1])
+      .sort((a,b)=>a.pair[0]/a.pair[1]-b.pair[0]/b.pair[1]||b.pair[1]-a.pair[1])[0];
+    const unfinished=scores.filter(g=>g.mastered<g.total)
+      .sort((a,b)=>a.mastered/a.total-b.mastered/b.total)[0];
+    const target=waiting||missed||unfinished||null;
+    const tip=waiting?waiting.name+': '+waiting.waiting+' '+(waiting.waiting===1?'card is':'cards are')+' due. Try a short due review first.':
+      missed?missed.name+': '+missed.pair.join('/')+' correct on the first try this week. Review a few cards, then try another short practice round.':
+      unfinished?'Start with '+unfinished.name+'. Flip a few cards, then tap through a short practice round.':
+      'No review is due right now. Try a mixed practice round if you want a refresher.';
+    const stats=Object.keys(labels).map(kind=>{
+      const latest=[0,0],earlier=[0,0];
+      for(const event of history)if(event.mode===kind)for(const area of event.areas)
+        add(event.finished>=now-week?latest:earlier,area);
+      return {kind,latest,earlier,change:percent(latest)-percent(earlier)};
+    });
+    const improved=stats.filter(s=>s.latest[1]>=8&&s.earlier[1]>=8&&s.change>=10)
+      .sort((a,b)=>b.change-a.change||b.latest[1]-a.latest[1])[0];
+    const pattern=improved?labels[improved.kind]+' rose from '+percent(improved.earlier)+'% ('+improved.earlier.join('/')+') to '+percent(improved.latest)+'% ('+improved.latest.join('/')+') across the last two weeks on this device. Different questions can affect the comparison.':
+      'Try a few flashcards, then answer a short round without looking. Your first answers show what stuck; flashcard self-ratings don’t count as quiz scores.';
+    return {target,tip,pattern};
+  }
+  function renderCoach(){
+    const villageMap=main.querySelector('.village-map');
+    if(!villageMap||villageMap.querySelector('#study-coach')||!accountId||!sessionToken)return;
+    const original=drugs.filter(d=>d.id<36);
+    const group=(id,name,items)=>({id,name,total:items.length,mastered:items.filter(d=>stage(d.id)===3).length,
+      waiting:items.filter(due).length,areas:[...new Set(items.map(d=>d.quest))]});
+    const groups=()=>[group(0,'Original anti-infectives',original),
+      ...teacherSets.map((set,i)=>group(i+10,set.name,drugs.filter(d=>d.quest===i+10)))].filter(g=>g.total);
+    if(!drugs.length)return;
+    const coachAccount=accountId;
+    const pet=companions.find(c=>c.id===extras.equippedCompanion)||{name:'Pip the owl',icon:'🦉'};
+    const box=document.createElement('details');
+    box.id='study-coach';box.className='panel';
+    box.innerHTML='<summary><span aria-hidden="true">'+esc(pet.icon)+'</span> Ask '+esc(pet.name)+' for a study tip</summary>'+
+      '<p data-coach-tip></p><p data-coach-pattern></p><button type="button" data-coach-start></button>';
+    const button=box.querySelector('[data-coach-start]');
+    let action;
+    const refresh=()=>{
+      const {target,tip,pattern}=coachAdvice(groups(),getHistory(),Date.now());
+      box.querySelector('[data-coach-tip]').textContent=tip;
+      box.querySelector('[data-coach-pattern]').textContent=pattern;
+      if(!target){
+        button.textContent='Start mixed practice';
+        action=()=>start(mix(drugs).slice(0,8),'facts','Mixed challenge');
+      }else if(target.waiting){
+        button.textContent='Review due cards';
+        action=()=>start(drugs.filter(d=>target.areas.includes(d.quest)&&due(d)).slice(0,8),'review','Due review');
+      }else if(target.id){
+        button.textContent='Open '+target.name;
+        action=()=>openVillage(target.id);
+      }else{
+        button.textContent='Practice anti-infectives';
+        action=()=>start(mix(original).slice(0,8),'names','Anti-infective name practice');
+      }
+    };
+    button.onclick=()=>{if(sessionToken&&coachAccount===accountId){refresh();action?.();}};
+    box.addEventListener('toggle',()=>{if(box.open&&coachAccount===accountId)refresh();});
+    refresh();
+    const header=villageMap.querySelector('.row.spread');
+    if(header)header.after(box);else villageMap.prepend(box);
+  }
+  document.addEventListener('DOMContentLoaded',()=>{
+    if(parentView)return;
+    new MutationObserver(renderCoach).observe(main,{childList:true});
+    renderCoach();
+  });
+})();
 
 </script>
-<script src="./expansion.js"></script>
+<script src="./expansion.js?v=coach-20261205"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,16 +13,22 @@ const root=new URL('../',import.meta.url);
 const source=readFileSync(new URL('../annastudy/teacher-data.js',import.meta.url),'utf8');
 const sets=vm.runInNewContext(source+';teacherSets');
 
-test('teacher sets append without changing the original drug IDs',()=>{
-  assert.deepEqual(Array.from(sets,s=>s.drugs.length),[42,12,38,40,43,38]);
-  assert.equal(sets.reduce((sum,set)=>sum+set.drugs.length,0),213);
-  assert.equal(sets[0].offset,0);
-  assert.equal(sets.at(-1).offset+sets.at(-1).drugs.length,213);
+const html=readFileSync(new URL('../annastudy/index.html',import.meta.url),'utf8');
+const assembly=html.slice(html.indexOf('const drugs ='),html.indexOf('const key ='));
+const catalog=vm.runInNewContext(source+'\n'+assembly+'\ndrugs',{
+  rows:Array.from({length:36},()=>[0,'original','original','original']),forms:[],schedules:[],notes:[]
+});
+
+test('teacher entries preserve every prior ID and append the verified rows',()=>{
+  assert.deepEqual(Array.from(sets,s=>s.drugs.length),[42,37,40,40,47,38]);
+  assert.equal(catalog.length,280);
+  assert.deepEqual(Array.from(catalog,d=>d.id),Array.from({length:280},(_,i)=>i));
+  const identity=Array.from(catalog.slice(36,249),d=>[d.id,d.quest,d.brands,d.generic]);
+  assert.equal(createHash('sha256').update(JSON.stringify(identity)).digest('hex'),'abb4141c28192064dbdefdcef1434710761c3d2eb664130881f68c3453750e7c');
+  assert.deepEqual(Array.from(catalog.slice(249),d=>d.quest),[...Array(25).fill(11),...Array(2).fill(12),...Array(4).fill(14)]);
   for(const set of sets)for(const drug of set.drugs){
     assert.ok(drug.brands[0] && drug.generic && drug.section && /^IMG_\d+$/.test(drug.source));
   }
-  const html=readFileSync(new URL('../annastudy/index.html',import.meta.url),'utf8');
-  assert.match(html,/id:36\+set\.offset\+index/);
   assert.match(html,/apothecary-quest-v1/);
   assert.match(html,/apothecary-homestead-v1/);
 });

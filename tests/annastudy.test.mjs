@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { createHash } from 'node:crypto';
+import { createHash, randomFillSync } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +14,15 @@ const source=readFileSync(new URL('../annastudy/teacher-data.js',import.meta.url
 const sets=vm.runInNewContext(source+';teacherSets');
 
 const html=readFileSync(new URL('../annastudy/index.html',import.meta.url),'utf8');
+test('study events get unique IDs when Safari lacks randomUUID',()=>{
+  const source=html.slice(html.indexOf('function newEventId(){'),html.indexOf('const search='));
+  const makeId=vm.runInNewContext(source+';newEventId',{
+    crypto:{getRandomValues:array=>randomFillSync(array)},Uint8Array
+  });
+  const ids=Array.from({length:200},makeId);
+  assert.equal(new Set(ids).size,ids.length);
+  assert.ok(ids.every(id=>/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id)));
+});
 const assembly=html.slice(html.indexOf('const drugs ='),html.indexOf('const key ='));
 const catalog=vm.runInNewContext(source+'\n'+assembly+'\ndrugs',{
   rows:Array.from({length:36},()=>[0,'original','original','original']),forms:[],schedules:[],notes:[]

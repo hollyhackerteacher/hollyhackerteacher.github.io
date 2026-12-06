@@ -144,6 +144,14 @@ const drugs = rows.map(([quest, names, generic, category], id) => ({
   source:drug.source, section:drug.section, schedule:drug.schedule||'Schedule not transcribed', form:drug.form||'See teacher sheet'
 })))).sort((a,b)=>a.id-b.id);
 const key = 'apothecary-quest-v1';
+function newEventId(){
+  if(typeof crypto.randomUUID==='function')return crypto.randomUUID();
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;
+  bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
 const search=new URLSearchParams(location.search);
 const teacherView=search.has('teacher');
 const teacherDemoView=search.has('teacher-demo');
@@ -325,7 +333,7 @@ function makeQuestion(drug, index, kind=mode) {
 function start(group, kind, title, questIndex) {
   stopWorld();
   mode = kind;
-  round = {title, questIndex, id:crypto.randomUUID?.(), answers:0, activeMs:0, activity:Array.from({length:quests.length+1},()=>[0,0]), startingSeeds:earnedSeeds(), factOffset:Math.floor(Math.random()*2)};
+  round = {title, questIndex, id:newEventId(), answers:0, activeMs:0, activity:Array.from({length:quests.length+1},()=>[0,0]), startingSeeds:earnedSeeds(), factOffset:Math.floor(Math.random()*2)};
   attempts = new Map();
   if (kind === 'boss') {
     round.results = [];

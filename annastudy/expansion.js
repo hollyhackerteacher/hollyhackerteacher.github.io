@@ -76,7 +76,7 @@ function dailyTarget(){
 function recordCard(drug,good){
   const areas=Array.from({length:quests.length+1},()=>[0,0]);
   areas[drug.quest]=[good?1:0,1];
-  pendingUsage.push({id:crypto.randomUUID(),mode:'flashcards',finished:Date.now(),areas,answers:1,seconds:0,completed:true});
+  pendingUsage.push({id:newEventId(),mode:'flashcards',finished:Date.now(),areas,answers:1,seconds:0,completed:true});
   saveUsage();scheduleSync();gainCompanion(1);
 }
 function maybeCompleteDaily(id,score){
@@ -173,7 +173,7 @@ function openFlashcards(id,field='mixed',weak=false,index=0,list=null){
 function startConfiguredBoss(config){
   stopWorld();mode='boss';
   const chosen=config.villages.flatMap(villageGroup);
-  round={title:'Grand Arena',bossConfig:config,id:crypto.randomUUID(),answers:0,activeMs:0,
+  round={title:'Grand Arena',bossConfig:config,id:newEventId(),answers:0,activeMs:0,
     activity:Array.from({length:quests.length+1},()=>[0,0]),startingSeeds:earnedSeeds(),factOffset:Math.floor(Math.random()*2),results:[]};
   attempts=new Map();
   let pool=chosen;
@@ -312,7 +312,7 @@ openGarden=function(){
   main.querySelector('#legacy-garden').onclick=oldGarden;
   main.querySelectorAll('[data-featured]').forEach(b=>b.onclick=()=>start([drugs[Number(b.dataset.featured)]],'names','Featured plant',drugs[Number(b.dataset.featured)].quest));
   main.querySelectorAll('[data-plant]').forEach(b=>b.onclick=()=>start([drugs[Number(b.dataset.plant)]],'names','Plant practice',drugs[Number(b.dataset.plant)].quest));
-  main.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{const item=decorations.find(d=>d.id===b.dataset.buy);if(coins()<item.cost)return;extras.purchases.push({id:crypto.randomUUID(),item:item.id});saveExtras();openGarden();});
+  main.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{const item=decorations.find(d=>d.id===b.dataset.buy);if(coins()<item.cost)return;extras.purchases.push({id:newEventId(),item:item.id});saveExtras();openGarden();});
   main.querySelectorAll('[data-select]').forEach(b=>b.onclick=()=>{selectedDecoration=b.dataset.select;main.querySelector('#garden-message').textContent='Choose a garden square for '+decorations.find(d=>d.id===selectedDecoration).name+'.';});
   main.querySelectorAll('[data-slot]').forEach(b=>b.onclick=()=>{
     const slot=Number(b.dataset.slot),current=extras.placed[slot];
@@ -352,7 +352,7 @@ function matchingGame(id){
       advance(c.id);
       gainCompanion(1);
       const areas=Array.from({length:quests.length+1},()=>[0,0]);areas[id]=[1,1];
-      pendingUsage.push({id:crypto.randomUUID(),mode:'garden',finished:Date.now(),areas,answers:1,seconds:0,completed:true});
+      pendingUsage.push({id:newEventId(),mode:'garden',finished:Date.now(),areas,answers:1,seconds:0,completed:true});
       saveUsage();scheduleSync();
       if(found.size===cards.length){const paid=award('matching-'+localDate()+'-'+id,4);main.querySelector('#match-status').textContent=paid?'All pairs matched! 4 coins earned.':'All pairs matched! Today’s coin reward was already claimed.';}
       else main.querySelector('#match-status').textContent=found.size/2+' of '+chosen.length+' pairs matched';

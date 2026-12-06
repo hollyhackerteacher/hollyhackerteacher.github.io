@@ -27,8 +27,11 @@ for(const file of studentFiles){
   }
 }
 console.log(`Apothecary Quest usage for ${date} (Mountain time)\n`+
-  `Students: ${count('student')} active account(s), ${minutes('student')} estimated app minutes\n`+
-  `Parents: ${count('parent')} active account(s), ${minutes('parent')} estimated dashboard minutes\n`+
-  `Teachers: ${count('teacher')} active account(s), ${minutes('teacher')} estimated app minutes\n`+
-  `Study activity: ${rounds} rounds, ${answers} answer attempts, ${(answerSeconds/60).toFixed(1)} recorded answering minutes\n\n`+
-  `App time is estimated from visible-page check-ins, beginning with this reporting update. It may undercount short visits and offline use. Counts include accounts that signed in but recorded zero minutes.`);
+  `Students observed by server: ${count('student')} account(s), ${minutes('student')} estimated app minutes\n`+
+  `Parents observed by server: ${count('parent')} account(s), ${minutes('parent')} estimated dashboard minutes\n`+
+  `Teachers observed by server: ${count('teacher')} account(s), ${minutes('teacher')} estimated app minutes\n`+
+  `Synced study activity: ${rounds} rounds, ${answers} answer attempts, ${(answerSeconds/60).toFixed(1)} recorded answering minutes\n\n`+
+  `This report counts only activity that reached the server. A zero does not establish that nobody played: `+
+  `offline use, unsynced browser progress, and play before tracking began may be missing. `+
+  `App time is estimated from visible-page check-ins and may undercount short visits. `+
+  `Counts include accounts that signed in but recorded zero minutes.`);

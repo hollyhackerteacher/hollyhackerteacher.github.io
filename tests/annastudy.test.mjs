@@ -183,9 +183,11 @@ test('class requests issue separate logins and isolate student and parent data',
     assert.equal((await request('/heartbeat',{},teacher.data.token)).status,204);
     const summary=execFileSync(process.execPath,[fileURLToPath(new URL('../scripts/annastudy-usage-report.mjs',import.meta.url))],
       {cwd:fileURLToPath(root),env:{...process.env,ANNASTUDY_DATA:directory},encoding:'utf8'});
-    assert.match(summary,/Students: 2 active account\(s\)/);
-    assert.match(summary,/Parents: 2 active account\(s\)/);
-    assert.match(summary,/Teachers: 1 active account\(s\)/);
+    assert.match(summary,/Students observed by server: 2 account\(s\)/);
+    assert.match(summary,/Parents observed by server: 2 account\(s\)/);
+    assert.match(summary,/Teachers observed by server: 1 account\(s\)/);
+    assert.match(summary,/Synced study activity: 0 rounds/);
+    assert.equal(Object.keys(JSON.parse(readFileSync(join(directory,'usage.json'),'utf8')).days).length,1);
     assert.doesNotMatch(summary,/student1@example.com|teacher@example.com/);
     assert.equal(JSON.parse(readFileSync(join(directory,'progress.json'),'utf8')).records[0].stage,3);
   }finally{

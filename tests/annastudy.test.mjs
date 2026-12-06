@@ -14,6 +14,12 @@ const source=readFileSync(new URL('../annastudy/teacher-data.js',import.meta.url
 const sets=vm.runInNewContext(source+';teacherSets');
 
 const html=readFileSync(new URL('../annastudy/index.html',import.meta.url),'utf8');
+const boatDocks=vm.runInNewContext(readFileSync(new URL('../annastudy/map.js',import.meta.url),'utf8')+';boatDocks');
+test('the boat reaches each teacher village exactly once in three pairs',()=>{
+  assert.deepEqual(Array.from(boatDocks,dock=>Array.from(dock.villages)),[[10,11],[12,13],[14,15]]);
+  assert.equal(new Set(boatDocks.flatMap(dock=>dock.villages)).size,sets.length);
+  assert.ok(boatDocks.every(dock=>dock.villages.length===2));
+});
 test('study events get unique IDs when Safari lacks randomUUID',()=>{
   const source=html.slice(html.indexOf('function newEventId(){'),html.indexOf('const search='));
   const makeId=vm.runInNewContext(source+';newEventId',{

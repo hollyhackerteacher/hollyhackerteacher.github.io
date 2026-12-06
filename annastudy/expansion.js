@@ -94,16 +94,14 @@ function checkPass(id){
 const oldHome=home;
 home=function(){
   oldHome();
-  const world=main.querySelector('.world-panel');
+  const world=main.querySelector('.harbor-map');
   const panel=document.createElement('section');
   panel.className='panel village-map';
-  panel.innerHTML=`<div class="row spread"><div><h2>Choose a village</h2><p class="muted">Every teacher set is open. Pick the one you are studying today.</p></div>
+  panel.innerHTML=`<div class="row spread"><div><h2>Guild toolkit</h2><p class="muted">Sail between docks, enter a house, then choose a floor to study.</p></div>
     <div class="avatar-display">${costumes.find(c=>c.id===extras.equippedCostume)?.icon||'🧑‍🔬'} ${companions.find(c=>c.id===extras.equippedCompanion)?.icon||''}</div></div>
-    <div class="grid">${teacherSets.map((set,i)=>{const id=i+10;const n=villageGroup(id).length;return `<article class="card village-card" style="--village-color:${set.color}"><h3>${set.icon} ${esc(set.name)}</h3><p>${esc(set.label)} · ${n} drugs</p><p>${Math.round(villageMastery(id)*100)}% mastery ${extras.passed.includes(id)?'· Passed off':''}</p><button data-village="${id}">Enter village</button></article>`}).join('')}</div>
     <div class="row"><button id="arena" class="primary">⚔️ Grand Arena</button><button id="expanded-garden">🌼 Enchanted garden</button><button id="wardrobe">🎭 Wardrobe & companions</button></div>
-    <p class="muted">The original anti-infectives quests remain in Coppergate below.</p>`;
-  world.before(panel);
-  panel.querySelectorAll('[data-village]').forEach(b=>b.onclick=()=>openVillage(Number(b.dataset.village)));
+    <p class="muted">Original anti-infectives quests remain in the list below the dock.</p>`;
+  world.after(panel);
   panel.querySelector('#arena').onclick=bossDesk;
   panel.querySelector('#expanded-garden').onclick=openGarden;
   panel.querySelector('#wardrobe').onclick=openWardrobe;
@@ -115,37 +113,57 @@ function openVillage(id){
   const set=teacherSets[id-10],group=villageGroup(id);
   if(!set)return home();
   checkPass(id);
+  const sections=[...new Set(group.map(drug=>drug.section))];
   main.innerHTML=`<button id="back">← Villages</button><section class="panel village-hero" style="--village-color:${set.color}">
     <h2>${set.icon} ${esc(set.name)}</h2><p>${esc(set.label)} · ${group.length} medications · ${Math.round(villageMastery(id)*100)}% mastered</p>
     <progress max="${group.length}" value="${group.filter(d=>stage(d.id)===3).length}"></progress>
     <p>${extras.passed.includes(id)?'Village passed off. Your reward is permanent.':'Pass off goal: 90% mastery and two boss wins of at least 90% on different days.'}</p>
     <div class="row"><button class="primary" id="cards">Flashcards</button><button id="library">Library</button><button id="practice">Practice</button><button id="village-boss">Village guardian</button></div></section>
-    <section class="panel"><h3>Teacher sections</h3><p>${[...new Set(group.map(d=>d.section))].map(esc).join(' · ')}</p>
+    <section class="panel"><h3>Floors in this house</h3><p>Each floor follows one section of the teacher sheet. Choose a floor for a smaller study set.</p>
+    <ol class="house-floors">${sections.map((section,index)=>{const medicines=group.filter(drug=>drug.section===section);return `<li><button data-floor="${index}" style="--village-color:${set.color}"><span class="floor-number">Floor ${index+1}</span><strong>${esc(section)}</strong><small>${medicines.length} medication${medicines.length===1?'':'s'} · ${medicines.filter(drug=>stage(drug.id)===3).length} mastered</small></button></li>`}).join('')}</ol>
     <p class="muted">Study facts follow the photographed teacher sheet. Check the source review notes for uncertain text.</p></section>`;
   main.querySelector('#back').onclick=home;
+  main.querySelectorAll('[data-floor]').forEach(button=>button.onclick=()=>openFloor(id,sections[Number(button.dataset.floor)]));
   main.querySelector('#cards').onclick=()=>openFlashcards(id);
   main.querySelector('#library').onclick=()=>openLibrary(id);
   main.querySelector('#practice').onclick=()=>start(mix(group).slice(0,Math.min(10,group.length)),'names',set.name,id);
   main.querySelector('#village-boss').onclick=()=>bossDesk([id]);
   focusTitle();
 }
-function openLibrary(id){
+function openFloor(id,section){
   stopWorld();
-  const set=teacherSets[id-10],group=villageGroup(id);
-  main.innerHTML=`<button id="back">← ${esc(set.name)}</button><section class="panel"><h2>${set.icon} Library</h2>
+  const set=teacherSets[id-10],house=villageGroup(id);
+  const number=[...new Set(house.map(drug=>drug.section))].indexOf(section)+1;
+  const group=house.filter(drug=>drug.section===section);
+  if(!set||!number||!group.length)return openVillage(id);
+  main.innerHTML=`<button id="back">← ${esc(set.name)}</button><section class="panel village-hero" style="--village-color:${set.color}">
+    <h2>Floor ${number} · ${esc(section)}</h2><p>${esc(set.name)} · ${group.length} medication${group.length===1?'':'s'} · ${group.filter(drug=>stage(drug.id)===3).length} mastered</p>
+    <div class="floor-actions"><button id="floor-cards" class="primary">Flashcards</button><button id="floor-library">Library</button><button id="floor-practice">Practice this floor</button></div></section>
+    <section class="panel floor-studies"><h3>Medicines on this floor</h3>${group.map(drug=>`<details><summary>${esc(drug.brands.join(' / '))} · ${esc(drug.generic)}</summary><p>${esc(drug.form)} · ${esc(drug.schedule)}</p></details>`).join('')}</section>`;
+  main.querySelector('#back').onclick=()=>openVillage(id);
+  main.querySelector('#floor-cards').onclick=()=>openFlashcards(id,'mixed',false,0,group,section);
+  main.querySelector('#floor-library').onclick=()=>openLibrary(id,section);
+  main.querySelector('#floor-practice').onclick=()=>{start(mix(group).slice(0,Math.min(10,group.length)),'names',set.name+' · '+section,id);round.returnFloor=section;};
+  focusTitle();
+}
+function openLibrary(id,section=null){
+  stopWorld();
+  const set=teacherSets[id-10],group=villageGroup(id).filter(drug=>!section||drug.section===section);
+  main.innerHTML=`<button id="back">← ${esc(section||set.name)}</button><section class="panel"><h2>${set.icon} ${section?'Floor library · '+esc(section):'Library'}</h2>
     <p>Open a label to see its teacher-sheet facts. Pick a drug to practice its name.</p>
     ${group.map(d=>`<details><summary>${esc(d.brands.join(' / '))} → ${esc(d.generic)} · ${['New','Seed','Sprout','Enchanted'][stage(d.id)]}</summary>
     <p>${esc(d.section)} · ${esc(d.category)} · ${esc(d.schedule)}</p><p>${esc(d.form)}</p>
     ${d.note?`<p>Packet note: ${esc(d.note)}</p>`:''}<button data-drug="${d.id}">Practice this drug</button></details>`).join('')}</section>`;
-  main.querySelector('#back').onclick=()=>openVillage(id);
-  main.querySelectorAll('[data-drug]').forEach(b=>b.onclick=()=>start([drugs[Number(b.dataset.drug)]],'names','One-drug practice',id));
+  main.querySelector('#back').onclick=()=>section?openFloor(id,section):openVillage(id);
+  main.querySelectorAll('[data-drug]').forEach(b=>b.onclick=()=>{start([drugs[Number(b.dataset.drug)]],'names','One-drug practice',id);if(section)round.returnFloor=section;});
   focusTitle();
 }
-function openFlashcards(id,field='mixed',weak=false,index=0,list=null){
+function openFlashcards(id,field='mixed',weak=false,index=0,list=null,floorSection=null){
   stopWorld();
-  const set=teacherSets[id-10],group=list||mix(villageGroup(id).filter(d=>(!weak||stage(d.id)<3||due(d)) &&
-    (field!=='form'||d.form&&d.form!=='See teacher sheet')));
-  if(!group.length){main.innerHTML='<section class="panel"><h2>All cards are mastered</h2><button id="back">Return to village</button></section>';main.querySelector('#back').onclick=()=>openVillage(id);return;}
+  const set=teacherSets[id-10],source=list||mix(villageGroup(id));
+  const group=source.filter(d=>(!weak||stage(d.id)<3||due(d)) &&
+    (field!=='form'||d.form&&d.form!=='See teacher sheet'));
+  if(!group.length){main.innerHTML='<section class="panel"><h2>No cards match this filter</h2><button id="back">Return to house</button></section>';main.querySelector('#back').onclick=()=>floorSection?openFloor(id,floorSection):openVillage(id);return;}
   const d=group[index%group.length];
   const fields=['brand','generic','class','form','mixed'];
   const requested=field==='mixed'?fields[index%4]:field;
@@ -153,7 +171,7 @@ function openFlashcards(id,field='mixed',weak=false,index=0,list=null){
   const question=chosen==='brand'?d.generic:chosen==='generic'?d.brands[0]:chosen==='class'?d.generic:d.generic;
   const response=chosen==='brand'?d.brands.join(' / '):chosen==='generic'?d.generic:chosen==='class'?d.category:d.form;
   const cue=chosen==='brand'?'Brand name for':chosen==='generic'?'Generic name for':chosen==='class'?'Drug class for':'Dosage form for';
-  main.innerHTML=`<button id="back">← ${esc(set.name)}</button><section class="panel"><h2>Flashcards · ${esc(set.name)}</h2>
+  main.innerHTML=`<button id="back">← ${esc(floorSection||set.name)}</button><section class="panel"><h2>Flashcards · ${esc(floorSection||set.name)}</h2>
     <div class="row"><label>Study <select id="card-field" class="garden-select">${fields.map(f=>`<option value="${f}" ${f===field?'selected':''}>${f}</option>`).join('')}</select></label>
     <label><input id="weak-only" type="checkbox" ${weak?'checked':''}> Struggling or due only</label></div>
     <p class="muted">Card ${index%group.length+1} of ${group.length} · ${esc(d.section)}</p>
@@ -161,11 +179,11 @@ function openFlashcards(id,field='mixed',weak=false,index=0,list=null){
     <button id="reveal" class="primary">Reveal answer</button></div>
     <div id="card-actions" class="row" hidden><button id="again">Need practice</button><button class="primary" id="known">I knew it</button></div>
     <p class="muted">Cards help you study. Correct answers in practice advance mastery.</p></section>`;
-  main.querySelector('#back').onclick=()=>openVillage(id);
-  main.querySelector('#card-field').onchange=e=>openFlashcards(id,e.target.value,weak,0);
-  main.querySelector('#weak-only').onchange=e=>openFlashcards(id,field,e.target.checked,0);
+  main.querySelector('#back').onclick=()=>floorSection?openFloor(id,floorSection):openVillage(id);
+  main.querySelector('#card-field').onchange=e=>openFlashcards(id,e.target.value,weak,0,source,floorSection);
+  main.querySelector('#weak-only').onchange=e=>openFlashcards(id,field,e.target.checked,0,source,floorSection);
   main.querySelector('#reveal').onclick=()=>{main.querySelector('#card-answer').hidden=false;main.querySelector('#reveal').hidden=true;main.querySelector('#card-actions').hidden=false;};
-  const advanceCard=good=>{recordCard(d,good);openFlashcards(id,field,weak,index+1,group);};
+  const advanceCard=good=>{recordCard(d,good);openFlashcards(id,field,weak,index+1,source,floorSection);};
   main.querySelector('#again').onclick=()=>advanceCard(false);
   main.querySelector('#known').onclick=()=>advanceCard(true);
   focusTitle();

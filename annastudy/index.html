@@ -50,7 +50,7 @@ textarea{display:block;width:min(100%,42rem);font:inherit;color:var(--ink);backg
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to game</a>
-<header><div class="wrap"><div><h1 class="game-title">Apothecary Quest</h1><div class="tag">A pharmacy study adventure</div></div><div class="row"><div id="rank" class="status"></div><button id="account" hidden>Sign in</button><button id="logout" hidden>Log out</button></div></div></header>
+<header><div class="wrap"><div><h1 class="game-title">Apothecary Quest</h1><div class="tag">A pharmacy study adventure</div></div><div class="row"><div id="rank" class="status"></div><span id="sync-indicator" class="status" role="status" hidden></span><button id="account" hidden>Sign in</button><button id="logout" hidden>Log out</button></div></div></header>
 <main class="wrap" id="main" tabindex="-1"></main>
 <script src="./teacher-data.js?v=packet-20261205"></script>
 <script>
@@ -678,6 +678,7 @@ function openGarden() {
 const syncEndpoint = document.querySelector('meta[name="annastudy-sync-api"]').content?.replace(/\/$/,'') || '';
 const account = document.querySelector('#account');
 const logout = document.querySelector('#logout');
+const syncIndicator = document.querySelector('#sync-indicator');
 let sessionToken = '';
 let browserKey='';
 try {browserKey=localStorage.getItem(browserKeyStorage) || '';} catch {}
@@ -686,8 +687,11 @@ function rememberBrowser(value) {
   browserKey=value;
   try {if (value) localStorage.setItem(browserKeyStorage,value);else localStorage.removeItem(browserKeyStorage);} catch {}
 }
-let syncTimer, pendingSync = false, syncing = false;
+let syncTimer, syncRetryTimer, pendingSync = false, syncing = false;
+let syncRetryMs=5000;
 let syncStatus = '';
+try {syncStatus=sessionStorage.getItem('apothecary-signin-message')||'';
+  sessionStorage.removeItem('apothecary-signin-message');}catch{}
 try { sessionToken = sessionStorage.getItem(teacherDemoView?'apothecary-teacher-session':'apothecary-session') || ''; } catch {}
 function setSession(token) {
   sessionToken = token;
@@ -698,6 +702,8 @@ function setSession(token) {
   } catch {}
   account.textContent = token ? 'Account' : 'Sign in';
   logout.hidden = !token;
+  syncIndicator.hidden = !token;
+  if (!token) syncIndicator.textContent='';
 }
 async function api(path,payload,method='POST') {
   const headers = {};
@@ -713,8 +719,17 @@ async function heartbeat(token){
 function scheduleSync() {
   if (!syncEndpoint || !sessionToken) return;
   pendingSync=true;
+  clearTimeout(syncRetryTimer);
+  syncRetryTimer=0;
+  syncIndicator.textContent='Saving…';
   clearTimeout(syncTimer);
-  syncTimer=setTimeout(syncProgress,300);
+  syncTimer=setTimeout(syncProgress,150);
+}
+function retrySync() {
+  if (!sessionToken || syncRetryTimer) return;
+  const delay=syncRetryMs;
+  syncRetryMs=Math.min(syncRetryMs*2,60000);
+  syncRetryTimer=setTimeout(()=>{syncRetryTimer=0;syncProgress();},delay);
 }
 async function syncProgress() {
   if (syncing || !sessionToken) return;
@@ -730,8 +745,8 @@ async function syncProgress() {
     if (response.status===401) {
       setSession('');
       accountId='';
-      try{sessionStorage.removeItem('apothecary-account');}catch{}
-      syncStatus='Your session expired. Sign in again.';
+      try{sessionStorage.removeItem('apothecary-account');
+        sessionStorage.setItem('apothecary-signin-message','Your session expired. Sign in to sync saved progress.');}catch{}
       location.reload();
       return;
     }
@@ -762,9 +777,16 @@ async function syncProgress() {
     if (sentUsage.length && !Array.isArray(cloud.usageAcknowledged)) {
       syncStatus='Progress synced. Detailed activity is queued until the reporting server is updated.';
     }
+    clearTimeout(syncRetryTimer);
+    syncRetryTimer=0;
+    syncRetryMs=5000;
+    syncIndicator.textContent='Saved';
     rank();
   } catch {
-    syncStatus='Sync unavailable. Your game still saves in this browser.';
+    syncStatus=storageOK?'Sync unavailable. Progress is saved in this browser; retrying automatically.':
+      'Sync unavailable. Keep this page open while we retry.';
+    syncIndicator.textContent='Sync delayed · retrying';
+    retrySync();
   } finally {
     syncing=false;
     const status = document.querySelector('#sync-status');
@@ -780,7 +802,6 @@ function acknowledgeUsage(data,sentUsage) {
   pendingUsage=pendingUsage.filter(event=>!sent.has(event));
   saveUsage();
   if(pendingUsage.length)pendingSync=true;
-  if (pendingUsage.length) pendingSync=true;
 }
 function openAccount() {
   if(teacherDemoView && !sessionToken){location.href='?teacher';return;}
@@ -863,6 +884,7 @@ async function logOut() {
   if (!sessionToken) return;
   const revocation = api('/login',null,'DELETE').catch(()=>{});
   clearTimeout(syncTimer);
+  clearTimeout(syncRetryTimer);
   pendingSync=false;
   setSession('');
   accountId='';
@@ -877,9 +899,11 @@ if (syncEndpoint && !parentView && !teacherView) {
   account.onclick=openAccount;
   setSession(sessionToken);
   window.addEventListener('online',scheduleSync);
+  window.addEventListener('focus',scheduleSync);
   document.addEventListener('visibilitychange',()=>{
     if (round && current) round.questionShown=performance.now();
     if (document.visibilityState==='visible') scheduleSync();
+    else if (pendingSync) syncProgress();
   });
   scheduleSync();
   heartbeat(sessionToken);

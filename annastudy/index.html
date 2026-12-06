@@ -738,9 +738,10 @@ async function syncProgress() {
   const sentToken = sessionToken;
   const sentBrowser = browserKey;
   const sentBeds = [...beds];
+  const sentActivity=pendingActivity.slice(0,30);
   const sentUsage=pendingUsage.slice(0,15);
   try {
-    const response = await api('/progress',{records,beds:sentBeds,extras,activity:pendingActivity.slice(0,30),usage:sentUsage,browserKey:sentBrowser});
+    const response = await api('/progress',{records,beds:sentBeds,extras,activity:sentActivity,usage:sentUsage,browserKey:sentBrowser});
     if (sessionToken!==sentToken || browserKey!==sentBrowser) return;
     if (response.status===401) {
       setSession('');
@@ -774,13 +775,18 @@ async function syncProgress() {
     localStorage.setItem(key,JSON.stringify(records));
     localStorage.setItem(gardenKey,JSON.stringify(beds));
     syncStatus=changed ? 'Progress synced. The garden kept plots already saved to your account.' : 'Progress synced.';
-    if (sentUsage.length && !Array.isArray(cloud.usageAcknowledged)) {
-      syncStatus='Progress synced. Detailed activity is queued until the reporting server is updated.';
-    }
+    const activityAccepted=new Set(cloud.acknowledged||[]);
+    const usageAccepted=new Set(cloud.usageAcknowledged||[]);
+    const notAccepted=sentActivity.filter(event=>!activityAccepted.has(event.id)).length+
+      sentUsage.filter(event=>!usageAccepted.has(event.id)).length;
+    if(notAccepted)syncStatus=`Progress saved, but ${notAccepted} activity item(s) could not sync. Retrying automatically.`;
+    else if(!sentActivity.length && !sentUsage.length)
+      syncStatus='Progress synced. No answer activity was waiting in this browser.';
     clearTimeout(syncRetryTimer);
     syncRetryTimer=0;
     syncRetryMs=5000;
-    syncIndicator.textContent='Saved';
+    syncIndicator.textContent=notAccepted?'Activity needs attention':'Saved';
+    if(notAccepted)retrySync();
     rank();
   } catch {
     syncStatus=storageOK?'Sync unavailable. Progress is saved in this browser; retrying automatically.':
@@ -791,6 +797,8 @@ async function syncProgress() {
     syncing=false;
     const status = document.querySelector('#sync-status');
     if (status) status.textContent=syncStatus;
+    const queued=document.querySelector('#sync-queue-count');
+    if (queued) queued.textContent=`${pendingUsage.length+pendingActivity.length} activity item(s) waiting on this browser.`;
     updateBossSyncStatus();
     if (pendingSync) scheduleSync();
   }
@@ -808,6 +816,7 @@ function openAccount() {
   stopWorld();
   main.innerHTML = `${sessionToken?'<button id="account-back">← Quest map</button>':''}<section class="panel"><h2>${sessionToken?'Your account':'Sign in to Apothecary Quest'}</h2>
     <p id="sync-status" role="status">${esc(syncStatus)}</p>
+    ${sessionToken?`<p id="sync-queue-count">${pendingUsage.length+pendingActivity.length} activity item(s) waiting on this browser.</p>`:''}
     ${sessionToken ? '<div class="row"><button id="sync-now" class="primary">Sync now</button><button id="sign-out">Log out</button></div>' :
       '<form class="answers" id="sign-in"><div><label for="username">Username</label><input id="username" autocomplete="username" autocapitalize="none" required></div><div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div><div><button class="primary">Sign in</button></div></form><button id="show-request">Request a new user</button>'}</section>
     <footer><a href="?parent">Parent portal</a> · <a href="?teacher">Teacher portal</a> · <a href="guide.html">Student and parent guide</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;

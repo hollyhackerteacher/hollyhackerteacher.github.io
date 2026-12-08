@@ -101,3 +101,19 @@ test('selected pickup date is carried into the Stripe checkout reference', () =>
   assert.equal(pickupCheckoutUrl('https://buy.stripe.com/example', 33, '20261117', now), null);
   assert.equal(pickupCheckoutUrl('https://buy.stripe.com/example', 33, '20261126', now), null);
 });
+
+test('holiday pickups are unavailable without changing the standard schedule or cutoff', () => {
+  const beforeCutoff = new Date('2026-12-08T02:00:00Z');
+  const afterCutoff = new Date('2026-12-08T02:00:00.001Z');
+  assert.deepEqual(upcomingPickupSlots(beforeCutoff).slice(0, 4).map(slot => slot.value),
+    ['20261208', '20261210', '20270105', '20270107']);
+  assert.equal(upcomingPickupSlots(afterCutoff)[0].value, '20261210');
+  const base = 'https://buy.stripe.com/example';
+  for (const date of ['20261215', '20261217', '20261222', '20261224', '20261229', '20261231']) {
+    assert.equal(pickupCheckoutUrl(base, 33, date, beforeCutoff), null);
+  }
+  for (const date of ['20261210', '20270105']) {
+    assert.equal(new URL(pickupCheckoutUrl(base, 33, date, beforeCutoff)).searchParams.get('client_reference_id'),
+      'laptop-33-pickup-' + date);
+  }
+});

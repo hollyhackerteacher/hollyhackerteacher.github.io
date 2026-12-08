@@ -1,6 +1,10 @@
 const ZONE = 'America/Denver';
 const FIRST_PICKUP = '2026-11-19';
-const UNAVAILABLE_PICKUPS = new Set(['2026-11-26']);
+const UNAVAILABLE_PICKUPS = new Set([
+  '2026-11-26',
+  // Ensign holiday hours conflict with these 7 p.m. pickup slots.
+  '2026-12-15', '2026-12-17', '2026-12-22', '2026-12-24', '2026-12-29', '2026-12-31'
+]);
 const DAY_MS = 86_400_000;
 
 function mountainParts(date) {

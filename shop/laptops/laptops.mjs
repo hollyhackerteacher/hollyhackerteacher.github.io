@@ -1,5 +1,29 @@
 import { upcomingPickupSlots, pickupCheckoutUrl } from './pickup.mjs';
 
+const saleBanner = globalThis.document?.querySelector('#laptop-sale-banner');
+export const saleEndsAt = Date.parse('2027-01-01T06:59:00Z'); // Dec 31, 11:59 p.m. Mountain
+const saleStock = new Set([27, 28, 30, 31, 37, 39]);
+const saleAmount = 20000;
+const saleCode = 'FIREBOLTDEC26';
+
+export function laptopSalePrice(product, now = Date.now()) {
+  if (now >= saleEndsAt || product.saleStatus !== 'available' ||
+      !saleStock.has(product.stockNumber) || !Number.isSafeInteger(product.priceInCents) ||
+      product.priceInCents <= saleAmount) return null;
+  return product.priceInCents - saleAmount;
+}
+
+export function laptopCheckoutUrl(product, base, pickup, now = new Date()) {
+  const safeBase = checkoutUrl(base);
+  if (!safeBase) return null;
+  const link = pickupCheckoutUrl(safeBase, product.stockNumber, pickup, now);
+  if (!link) return null;
+  const url = new URL(link);
+  url.searchParams.delete('prefilled_promo_code');
+  if (laptopSalePrice(product, now.getTime()) !== null) url.searchParams.set('prefilled_promo_code', saleCode);
+  return url.href;
+}
+
 const grid = globalThis.document?.querySelector('#laptop-grid');
 const note = globalThis.document?.querySelector('#availability-note');
 const liveStockUrl = 'https://script.google.com/macros/s/AKfycbwHBzveCocsHtuMarUVs5Ukbt069GVnV8Yn9l8ZxUJ7SBYfsLsPYOVlMv-c5t1ZvYx1/exec';
@@ -112,8 +136,18 @@ function card(product) {
   );
   body.append(specs);
   const price = node('div', 'purchase');
+  const salePrice = state.available ? laptopSalePrice(product) : null;
   if (product.saleStatus === 'available' && Number.isSafeInteger(product.priceInCents)) {
-    price.append(node('strong', 'price', new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(product.priceInCents / 100)));
+    const format = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(cents / 100);
+    if (salePrice !== null) {
+      const salePrices = node('div', 'sale-price');
+      const previous = node('span', 'sale-price__was', 'Was ');
+      previous.append(node('del', null, format(product.priceInCents)));
+      salePrices.append(previous, node('strong', 'price', 'Now ' + format(salePrice)), node('span', 'sale-price__badge', 'Save $200'));
+      price.append(salePrices);
+    } else {
+      price.append(node('strong', 'price', format(product.priceInCents)));
+    }
   }
   if (state.available) {
     const form = node('form', 'pickup-form');
@@ -135,7 +169,13 @@ function card(product) {
     form.append(label, select, node('p', 'purchase-limit', 'One laptop per buyer across all batches.'), buy);
     form.addEventListener('submit', event => {
       event.preventDefault();
-      const url = pickupCheckoutUrl(state.link, product.stockNumber, select.value);
+      const now = new Date();
+      if (salePrice !== null && laptopSalePrice(product, now.getTime()) === null) {
+        select.setCustomValidity('The sale ended. Refresh to see the current price before checking out.');
+        select.reportValidity();
+        return;
+      }
+      const url = laptopCheckoutUrl(product, state.link, select.value, now);
       if (url) globalThis.location.assign(url);
       else {
         select.setCustomValidity('This pickup date is no longer available. Choose a later date.');
@@ -167,6 +207,8 @@ function render() {
   grid.replaceChildren(...visibleProducts(products, filter, inventory)
     .sort((a, b) => a.stockNumber - b.stockNumber).map(card));
   grid.setAttribute('aria-busy', 'false');
+  if (saleBanner) saleBanner.hidden = !visibleProducts(products, 'all', inventory)
+    .some(p => saleState(p, inventory).available && laptopSalePrice(p) !== null);
   const live = visibleProducts(products, 'all', inventory).filter(p => saleState(p, inventory).confirmed).length;
   const checked = Date.parse(inventory?.checkedAt || '');
   const fresh = stockSnapshotIsFresh(inventory);

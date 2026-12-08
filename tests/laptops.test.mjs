@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chooseStockSnapshot, isHeavierLaptop, saleState, stockSnapshotIsFresh, visibleProducts } from '../shop/laptops/laptops.mjs';
+import { laptopSalePrice, laptopCheckoutUrl, saleEndsAt } from '../shop/laptops/laptops.mjs';
 import { upcomingPickupSlots, pickupCheckoutUrl } from '../shop/laptops/pickup.mjs';
 
 test('only released stock has public prices and checkout links', async () => {
@@ -116,4 +117,25 @@ test('holiday pickups are unavailable without changing the standard schedule or 
     assert.equal(new URL(pickupCheckoutUrl(base, 33, date, beforeCutoff)).searchParams.get('client_reference_id'),
       'laptop-33-pickup-' + date);
   }
+});
+
+test('the six current laptops save $200 until the Stripe cutoff', async () => {
+  assert.equal(new Date(saleEndsAt).toISOString(), '2027-01-01T06:59:00.000Z');
+  const { products } = JSON.parse(await readFile(new URL('../assets/laptops.json', import.meta.url)));
+  const discounted = products.filter(p => laptopSalePrice(p, saleEndsAt - 1) !== null);
+  assert.deepEqual(discounted.map(p => p.stockNumber), [27, 28, 30, 31, 37, 39]);
+  assert.deepEqual(discounted.map(p => laptopSalePrice(p, saleEndsAt - 1)), [32500, 52500, 90000, 90000, 90000, 80000]);
+  assert.ok(discounted.every(p => laptopSalePrice(p, saleEndsAt) === null));
+});
+
+test('the sale checkout auto-applies the code without changing the pickup reference', () => {
+  const product = { stockNumber: 27, saleStatus: 'available', priceInCents: 52500 };
+  const base = 'https://buy.stripe.com/example';
+  const before = new URL(laptopCheckoutUrl(product, base, '20270105', new Date(saleEndsAt - 1)));
+  assert.equal(before.searchParams.get('prefilled_promo_code'), 'FIREBOLTDEC26');
+  assert.equal(before.searchParams.get('client_reference_id'), 'laptop-27-pickup-20270105');
+  const after = new URL(laptopCheckoutUrl(product, before.href, '20270105', new Date(saleEndsAt)));
+  assert.equal(after.searchParams.get('prefilled_promo_code'), null);
+  assert.equal(after.searchParams.get('client_reference_id'), 'laptop-27-pickup-20270105');
+  assert.equal(laptopCheckoutUrl(product, base, '20261231', new Date(saleEndsAt - 1)), null);
 });

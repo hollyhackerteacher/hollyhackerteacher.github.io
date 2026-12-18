@@ -8,8 +8,20 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import {streakFor,grantStreakAwards} from '../scripts/annastudy-streak.mjs';
 
 const root=new URL('../',import.meta.url);
+test('streak requires three recorded answers on consecutive Mountain days and awards once',()=>{
+  const now=Date.parse('2026-12-17T19:00:00Z');
+  const activity=['2026-12-14T18:00:00Z','2026-12-15T18:00:00Z','2026-12-16T18:00:00Z','2026-12-17T18:00:00Z']
+    .map((stamp,i)=>({id:String(i),finished:Date.parse(stamp),answers:3,completed:true}));
+  const state={activity,extras:{awards:[]}};
+  assert.equal(streakFor(activity.slice(0,3),now).current,3);
+  assert.equal(grantStreakAwards(state,now).current,4);
+  grantStreakAwards(state,now);
+  assert.deepEqual(state.extras.awards.map(item=>item.coins),[2]);
+  assert.equal(streakFor([...activity,{finished:now,answers:1,completed:true}],now).current,4);
+});
 const source=readFileSync(new URL('../annastudy/teacher-data.js',import.meta.url),'utf8');
 const sets=vm.runInNewContext(source+';teacherSets');
 
@@ -99,7 +111,7 @@ test('older progress survives expanded sync and parent report includes new activ
     assert.equal(progress.data.records[0].due,originalDue);
     assert.equal(progress.data.records[36].stage,1);
     assert.equal(progress.data.beds[0].type,0);
-    assert.equal(progress.data.extras.awards.length,1);
+    assert.equal(progress.data.extras.awards.length,2);
     assert.deepEqual(progress.data.usageAcknowledged,[id]);
     for(const purchase of [{id:'tx-one',item:'lantern'},{id:'tx-two',item:'fountain'}]){
       const changed=await request('/progress',{records:{},beds:Array(8).fill(null),
@@ -171,6 +183,28 @@ test('class requests issue separate logins and isolate student and parent data',
     assert.equal((await request('/report',{studentId:studentA.data.accountId},parentB.data.token)).data.records[36],undefined);
     assert.equal((await request('/report',{},studentA.data.token)).status,403);
     assert.equal((await request('/progress',{records:{},beds:[]},parentA.data.token)).status,403);
+    assert.equal((await request('/parent-email-preference',{enabled:true},studentA.data.token)).status,403);
+    assert.equal((await request('/report',{},parentA.data.token)).data.dailyEmail,false);
+    assert.equal((await request('/parent-email-preference',{enabled:true},parentA.data.token)).status,200);
+    assert.equal((await request('/report',{},parentA.data.token)).data.dailyEmail,true);
+    assert.equal((await request('/report',{},parentB.data.token)).data.dailyEmail,false);
+    const event={id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',mode:'names',finished:Date.now(),
+      areas:Array.from({length:17},(_,i)=>i===10?[3,3]:[0,0]),answers:3,seconds:40,completed:true};
+    const studied=await request('/progress',{records:{},beds:Array(8).fill(null),usage:[event]},studentA.data.token);
+    assert.equal(studied.data.streak.current,1);
+    assert.ok(studied.data.extras.awards.some(item=>item.id.startsWith('streak-day-')));
+    assert.equal((await request('/report',{},parentB.data.token)).data.activity.length,0);
+    const digestParts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(Date.now());
+    const digestPart=type=>digestParts.find(item=>item.type===type).value;
+    const digestDate=`${digestPart('year')}-${digestPart('month')}-${digestPart('day')}`;
+    const digest=()=>execFileSync(process.execPath,[fileURLToPath(new URL('../scripts/annastudy-parent-digest.mjs',import.meta.url)),digestDate],
+      {cwd:fileURLToPath(root),env:{...process.env,NODE_ENV:'test',ANNASTUDY_TEST_MAIL_FILE:mailFile,ANNASTUDY_DATA:directory},encoding:'utf8'});
+    assert.match(digest(),/reports sent.*: 1/);
+    assert.match(digest(),/reports sent.*: 0/);
+    const digestMail=JSON.parse(readFileSync(mailFile,'utf8').trim().split('\n').at(-1));
+    assert.equal(digestMail.to,'parent1@example.com');
+    assert.match(digestMail.text,/Recorded answer attempts: 3/);
+    assert.equal((await request('/parent-email-preference',{enabled:false},parentA.data.token)).status,200);
     assert.equal((await request('/guest-progress',{browserKey:'x',usage:[]})).status,401);
     const invite=await request('/share-teacher',{firstName:'Mira',lastInitial:'Q',teacherEmail:'teacher@example.com'},studentA.data.token);
     assert.equal(invite.status,200);
@@ -201,7 +235,7 @@ test('class requests issue separate logins and isolate student and parent data',
     assert.match(summary,/Students observed by server: 2 account\(s\)/);
     assert.match(summary,/Parents observed by server: 2 account\(s\)/);
     assert.match(summary,/Teachers observed by server: 1 account\(s\)/);
-    assert.match(summary,/Synced study activity: 0 rounds/);
+    assert.match(summary,/Synced study activity: 1 rounds/);
     assert.equal(Object.keys(JSON.parse(readFileSync(join(directory,'usage.json'),'utf8')).days).length,1);
     assert.doesNotMatch(summary,/student1@example.com|teacher@example.com/);
     assert.equal(JSON.parse(readFileSync(join(directory,'progress.json'),'utf8')).records[0].stage,3);

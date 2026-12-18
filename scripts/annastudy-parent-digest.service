@@ -1,0 +1,13 @@
+[Unit]
+Description=Send opted-in Apothecary Quest parent study reports
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+LoadCredential=smtp-password:/etc/annastudy/smtp-password
+Environment=ANNASTUDY_DATA=/var/lib/private/annastudy
+Environment=ANNASTUDY_SMTP_USER=davidbowmanbyu@gmail.com
+Environment=ANNASTUDY_SMTP_PORT=587
+ExecStart=/usr/bin/node /opt/annastudy/parent-digest.mjs

@@ -1,0 +1,10 @@
+[Unit]
+Description=Apothecary Quest parent reports each morning
+
+[Timer]
+OnCalendar=*-*-* 07:10:00 America/Denver
+Persistent=true
+Unit=annastudy-parent-digest.service
+
+[Install]
+WantedBy=timers.target

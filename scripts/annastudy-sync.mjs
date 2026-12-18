@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
 import nodemailer from 'nodemailer';
+import {grantStreakAwards,streakFor} from './annastudy-streak.mjs';
 
 const password = process.env.ANNASTUDY_PASSWORD;
 const directory = process.env.ANNASTUDY_DATA;
@@ -347,7 +348,18 @@ createServer(async (req,res) => {
     if (req.url==='/report' && req.method==='POST') {
       if (session.role!=='parent') return send(403,{error:'Parent access required.'});
       const owned=studentState(session.studentId);
-      return send(200,{records:owned.records,activity:owned.activity || [],extras:owned.extras || {}});
+      return send(200,{records:owned.records,activity:owned.activity || [],extras:owned.extras || {},
+        streak:streakFor(owned.activity||[],now),dailyEmail:accounts.users[session.username]?.dailyEmail===true});
+    }
+    if (req.url==='/parent-email-preference' && req.method==='POST') {
+      if(session.role!=='parent')return send(403,{error:'Parent access required.'});
+      const parent=accounts.users[session.username];
+      if(!parent?.email)return send(400,{error:'Please contact support to link an email to this parent account.'});
+      const input=await readJson(req);
+      if(typeof input?.enabled!=='boolean')return send(400,{error:'Choose whether daily emails are on or off.'});
+      parent.dailyEmail=input.enabled;
+      saveAccounts();
+      return send(200,{dailyEmail:parent.dailyEmail});
     }
     if (req.url==='/student-shares' && req.method==='POST') {
       if(session.role!=='student')return send(403,{error:'Student access required.'});
@@ -420,8 +432,9 @@ createServer(async (req,res) => {
       const studentId=session.studentId;
       const browser=session.role==='student' && studentId==='anna'?guestBrowser(input?.browserKey):'';
       const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,browser,false,studentState(studentId));
+      const streak=session.role==='student'?grantStreakAwards(updated,now):streakFor(updated.activity||[],now);
       saveProgress(updated,studentId);
-      return send(200,{records:updated.records,beds:updated.beds,extras:updated.extras,acknowledged,usageAcknowledged});
+      return send(200,{records:updated.records,beds:updated.beds,extras:updated.extras,streak,acknowledged,usageAcknowledged});
     }
     send(404,{error:'Unknown endpoint.'});
   } catch (error) {

@@ -679,6 +679,7 @@ const account = document.querySelector('#account');
 const logout = document.querySelector('#logout');
 const syncIndicator = document.querySelector('#sync-indicator');
 let sessionToken = '';
+let streakStatus={current:0,best:0,qualifiedToday:false};
 let browserKey='';
 try {browserKey=localStorage.getItem(browserKeyStorage) || '';} catch {}
 const browserLabel=()=>browserKey ? 'Browser '+browserKey.slice(0,8).toUpperCase() : '';
@@ -768,6 +769,7 @@ async function syncProgress() {
     }
     acknowledgeUsage(cloud,sentUsage);
     if(cloud.extras)mergeCloudExtras(cloud.extras);
+    if(cloud.streak){streakStatus=cloud.streak;document.querySelectorAll('[data-streak-summary]').forEach(node=>node.textContent=`${streakStatus.current} day streak · Best ${streakStatus.best} days · ${streakStatus.qualifiedToday?'Today complete':'Answer 3 questions today'}`);}
     backfillMasteryAwards();
     const changed = sentBeds.some((bed,i)=>bed && (bed.type!==cloud.beds[i]?.type || bed.planted!==cloud.beds[i]?.planted));
     beds = beds.map((bed,i)=>bed!==sentBeds[i] ? bed : cloud.beds[i]);
@@ -999,11 +1001,13 @@ async function loadParentReport() {
   main.innerHTML=`<a href="./">Return to game</a><section class="panel"><div class="row spread"><h2>Student study report</h2><div class="row">
     <button id="report-refresh">Refresh</button><button id="report-logout">Log out</button></div></div>
     <p id="report-status" role="status"></p><ul>
+    <li><strong>${data.streak?.current||0} day study streak</strong> · Best ${data.streak?.best||0} days</li>
     <li><strong>${mastery} of ${drugs.length}</strong> drugs mastered</li>
     <li><strong>${recent.filter(event=>event.completed!==false).length}</strong> completed rounds across <strong>${activeDays}</strong> active days in the last 30 days</li>
     <li><strong>${answerAttempts}</strong> recorded answer attempts (including retries)</li>
     <li><strong>${elapsed(activeSeconds)}</strong> estimated active answering time</li>
     <li>Last completed round: ${completed.length?esc(new Date(completed[0].finished).toLocaleString()):'No completed rounds reported yet'}</li></ul>
+    <section class="daily-board"><h3>Daily email report</h3><p>Get yesterday’s study summary by email each morning. This is optional and you can turn it off here any time.</p><label class="check-row"><input id="parent-daily-email" type="checkbox" ${data.dailyEmail?'checked':''}> Email me a daily report</label><p id="parent-email-status" role="status">${data.dailyEmail?'Daily reports are on.':'Daily reports are off.'}</p></section>
     <h3>Teacher villages and rewards</h3><p>${passedVillages.length} passed off · ${(studentExtras.purchases||[]).length} decorations bought · ${Math.max(0,earned-spent)} garden coins available · ${Object.keys(studentExtras.costumeChoices||{}).length} costumes chosen</p>
     <p>${recent.filter(event=>event.mode==='flashcards').length} flashcards reviewed in the last 30 days.</p>
     <h3>Drugs and facts to revisit</h3>
@@ -1022,6 +1026,7 @@ async function loadParentReport() {
     ${sections.map(section=>`<tr><th scope="row">${esc(section.name)}</th><td>${section.mastery}</td><td>${score(section.result)}</td></tr>`).join('')}</tbody></table></div>
     <h3>Recent rounds</h3>${events.length?`<ul>${events.slice(0,15).map(event=>`<li>${esc(new Date(event.finished).toLocaleString())} · ${labels[event.mode]} · ${score(aggregate(event.areas))}${event.mode==='definitions'?' (self-rated)':''}${event.completed===false?' · Incomplete':''}${event.browser?' · '+esc(event.browser):''}${event.guest?' · Guest sync':''}${Number.isInteger(event.answers)?' · '+event.answers+' attempts · '+elapsed(event.seconds):''}</li>`).join('')}</ul>`:'<p>No study activity has synced yet.</p>'}</section>`;
   document.querySelector('#report-refresh').onclick=()=>loadParentReport().catch(error=>{const status=document.querySelector('#report-status');if(status)status.textContent=error.message;});
+  document.querySelector('#parent-daily-email').onchange=async event=>{const input=event.currentTarget,status=document.querySelector('#parent-email-status');input.disabled=true;try{await parentRequest('/parent-email-preference','POST',{enabled:input.checked});status.textContent=input.checked?'Daily reports are on.':'Daily reports are off.';}catch(error){input.checked=!input.checked;status.textContent=error.message;}finally{input.disabled=false;}};
   document.querySelector('#report-logout').onclick=async()=>{
     const request=parentRequest('/login','DELETE').catch(()=>{});
     parentToken='';
@@ -1266,7 +1271,7 @@ if(parentView)setInterval(()=>heartbeat(parentToken),60000);
 
 </script>
 <script src="./map.js"></script>
-<script src="./expansion.js?v=harbor-20261206"></script>
+<script src="./expansion.js?v=streak-20261218"></script>
 <script src="./teacher.js"></script>
 </body>
 </html>

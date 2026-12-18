@@ -102,6 +102,7 @@ home=function(){
     <div class="row"><button id="arena" class="primary">⚔️ Grand Arena</button><button id="expanded-garden">🌼 Enchanted garden</button><button id="wardrobe">🎭 Wardrobe & companions</button></div>
     <p class="muted">Original anti-infectives quests remain in the list below the dock.</p>`;
   world.after(panel);
+  panel.insertAdjacentHTML('beforeend',`<section class="daily-board"><h3>🔥 Study streak</h3><p data-streak-summary>${streakStatus.current} day streak · Best ${streakStatus.best} days · ${streakStatus.qualifiedToday?'Today complete':'Answer 3 questions today'}</p><p>Answer at least 3 questions or flashcards in a day to keep your streak. Earn 2 coins per study day, plus 5, 10, 20, or 30 bonus coins at 3, 7, 14, and 30 days.</p></section>`);
   panel.querySelector('#arena').onclick=bossDesk;
   panel.querySelector('#expanded-garden').onclick=openGarden;
   panel.querySelector('#wardrobe').onclick=openWardrobe;
@@ -297,6 +298,7 @@ openGarden=function(){
     <strong class="coin-badge">🪙 ${currency} coins</strong></div>
     <div class="resource-row"><span>🌱 ${drugs.filter(d=>stage(d.id)>=1).length} discovered</span><span>💧 ${pendingUsage.filter(e=>e.mode==='flashcards').length} cards reviewed</span>
     <span>✨ ${mastered()} enchanted</span></div>
+    <section class="daily-board"><h3>🔥 Study streak</h3><p data-streak-summary>${streakStatus.current} day streak · Best ${streakStatus.best} days · ${streakStatus.qualifiedToday?'Today complete':'Answer 3 questions today'}</p><p>Three recorded answers or flashcards keep the streak alive. Earn 2 coins daily, with bonus coins at 3, 7, 14, and 30 days.</p></section>
     <div class="garden-scene" aria-label="Featured mastery plants">
       <div class="garden-sky">☀️ <span>✦</span> ☁️</div>
       <div class="garden-showcase">${featured.map(d=>`<button data-featured="${d.id}"><span aria-hidden="true">${['🫘','🌱','🌿','🌸'][stage(d.id)]}</span><small>${esc(d.brands[0])}</small></button>`).join('')}</div>

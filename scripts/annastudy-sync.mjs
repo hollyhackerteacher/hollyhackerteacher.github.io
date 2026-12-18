@@ -293,7 +293,7 @@ createServer(async (req,res) => {
         await outbound.sendMail({from:smtpUser || 'test@example.com',to:studentEmail,subject:'Your Apothecary study login',
           text:`Hi ${firstName},\n\nYour Apothecary study account is ready.\n\nGame: ${link}\nUsername: ${student.username}\nPassword: ${student.secret}\n\nPlease keep this login private. Questions or feature requests: davidbowmanbyu@gmail.com\n`});
         await outbound.sendMail({from:smtpUser || 'test@example.com',to:parentEmail,subject:'Your Apothecary parent login',
-          text:`Hi ${parentFirstName},\n\nYour parent dashboard is ready for ${firstName}'s Apothecary study account.\n\nDashboard: ${parentLink}\nUsername: ${parent.username}\nPassword: ${parent.secret}\n\nThis dashboard shows only the linked student's activity. Questions or feature requests: davidbowmanbyu@gmail.com\n`});
+          text:`Hi ${parentFirstName},\n\nYour parent dashboard is ready for ${firstName}'s Apothecary study account.\n\nDashboard: ${parentLink}\nUsername: ${parent.username}\nPassword: ${parent.secret}\n\nThis dashboard shows only the linked student's activity. To receive an optional daily study email, sign in and check “Email me a daily report.” It starts off and can be turned off any time. Questions or feature requests: davidbowmanbyu@gmail.com\n`});
         accounts.users[student.username]=student.stored;
         accounts.users[parent.username]=parent.stored;
         accounts.students[id]={studentUsername:student.username,parentUsername:parent.username};

@@ -2,12 +2,13 @@ import {readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {join} from 'node:path';
 import nodemailer from 'nodemailer';
 import {streakFor} from './annastudy-streak.mjs';
+import {dueReport,denverParts} from './annastudy-digest-time.mjs';
 
 const directory=process.env.ANNASTUDY_DATA;
 if(!directory)throw new Error('Set ANNASTUDY_DATA.');
 const day=stamp=>{const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(stamp);const part=type=>parts.find(item=>item.type===type).value;return `${part('year')}-${part('month')}-${part('day')}`;};
-const date=process.argv[2]||day(Date.now()-86400000);
-if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error('Use a YYYY-MM-DD date.');
+const forcedDate=process.argv[2]||'';
+if(forcedDate&&!/^\d{4}-\d{2}-\d{2}$/.test(forcedDate))throw new Error('Use a YYYY-MM-DD date.');
 const accounts=JSON.parse(readFileSync(join(directory,'accounts.json'),'utf8'));
 let usage={days:{}};
 try{usage=JSON.parse(readFileSync(join(directory,'usage.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
@@ -27,12 +28,16 @@ const mailer=testMailFile?{sendMail:async message=>writeFileSync(testMailFile,JS
     requireTLS:port!==465,auth:{user:smtpUser,pass:password}});
 let delivered=0;
 for(const [username,parent] of Object.entries(accounts.users||{})){
-  if(parent.role!=='parent'||parent.dailyEmail!==true||!parent.email||sent[date]?.[username])continue;
+  if(parent.role!=='parent'||parent.dailyEmail!==true||!parent.email)continue;
+  const date=forcedDate||dueReport(parent.dailyEmailTime||'07:10',Date.now(),parent.dailyEmailConfiguredAt||0);
+  if(!date||sent[date]?.[username])continue;
   const link=accounts.students?.[parent.studentId];
   if(link?.parentUsername!==username)continue;
   const student=accounts.users[link.studentUsername];
-  if(student?.role!=='student'||student.studentId!==parent.studentId)continue;
-  const progress=JSON.parse(readFileSync(join(directory,'students',parent.studentId+'.json'),'utf8'));
+  if(parent.studentId==='anna' && link.studentUsername!=='Anna' ||
+    parent.studentId!=='anna' && (student?.role!=='student'||student.studentId!==parent.studentId))continue;
+  const progress=JSON.parse(readFileSync(parent.studentId==='anna'?join(directory,'progress.json'):
+    join(directory,'students',parent.studentId+'.json'),'utf8'));
   const events=(progress.activity||[]).filter(event=>Number.isSafeInteger(event.finished)&&day(event.finished)===date);
   const answers=events.reduce((sum,event)=>sum+(Number.isInteger(event.answers)?event.answers:0),0);
   const seconds=events.reduce((sum,event)=>sum+(Number.isInteger(event.seconds)?event.seconds:0),0);
@@ -53,4 +58,4 @@ for(const [username,parent] of Object.entries(accounts.users||{})){
   save();
   delivered++;
 }
-console.log(`Daily parent reports sent for ${date}: ${delivered}`);
+console.log(`Daily parent reports sent: ${delivered} (Mountain time ${denverParts(Date.now()).date})`);

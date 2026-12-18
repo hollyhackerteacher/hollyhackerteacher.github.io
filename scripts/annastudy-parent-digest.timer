@@ -1,8 +1,8 @@
 [Unit]
-Description=Apothecary Quest parent reports each morning
+Description=Check parent-selected Apothecary Quest report times
 
 [Timer]
-OnCalendar=*-*-* 07:10:00 America/Denver
+OnCalendar=*-*-* *:*:00 America/Denver
 Persistent=true
 Unit=annastudy-parent-digest.service
 

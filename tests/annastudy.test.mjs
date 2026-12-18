@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import {streakFor,grantStreakAwards} from '../scripts/annastudy-streak.mjs';
+import {dueReport} from '../scripts/annastudy-digest-time.mjs';
 
 const root=new URL('../',import.meta.url);
 test('streak requires three recorded answers on consecutive Mountain days and awards once',()=>{
@@ -21,6 +22,33 @@ test('streak requires three recorded answers on consecutive Mountain days and aw
   grantStreakAwards(state,now);
   assert.deepEqual(state.extras.awards.map(item=>item.coins),[2]);
   assert.equal(streakFor([...activity,{finished:now,answers:1,completed:true}],now).current,4);
+});
+test('parent delivery time selects the correct Mountain study day',()=>{
+  const at=value=>Date.parse(value);
+  assert.equal(dueReport('20:30',at('2026-12-18T03:29:00Z')),'');
+  assert.equal(dueReport('20:30',at('2026-12-18T03:30:00Z')),'2026-12-17');
+  assert.equal(dueReport('07:10',at('2026-12-18T14:10:00Z')),'2026-12-17');
+  assert.equal(dueReport('20:30',at('2026-12-18T03:31:00Z'),at('2026-12-18T03:31:00Z')),'');
+  assert.equal(dueReport('20:30',at('2026-07-18T02:30:00Z')),'2026-07-17');
+});
+test('Anna legacy parent link migrates without replacing login credentials',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'annastudy-parent-link-'));
+  const passwordFile=join(directory,'parent-password');
+  writeFileSync(passwordFile,'legacy-pass');
+  writeFileSync(join(directory,'accounts.json'),JSON.stringify({users:{},students:{},shares:{}}));
+  const run=()=>execFileSync(process.execPath,[fileURLToPath(new URL('../scripts/annastudy-link-legacy-parent.mjs',import.meta.url))],
+    {cwd:fileURLToPath(root),env:{...process.env,ANNASTUDY_DATA:directory,
+      ANNASTUDY_LEGACY_PARENT_EMAIL:'davidbowmanbyu@gmail.com',ANNASTUDY_PARENT_PASSWORD_FILE:passwordFile}});
+  try{
+    run();
+    const first=JSON.parse(readFileSync(join(directory,'accounts.json'),'utf8'));
+    assert.equal(first.users.parent.dailyEmailTime,'20:30');
+    assert.equal(first.students.anna.studentUsername,'Anna');
+    assert.equal(first.users.parent.hash.length,64);
+    run();
+    const second=JSON.parse(readFileSync(join(directory,'accounts.json'),'utf8'));
+    assert.equal(second.users.parent.hash,first.users.parent.hash);
+  }finally{rmSync(directory,{recursive:true,force:true});}
 });
 const source=readFileSync(new URL('../annastudy/teacher-data.js',import.meta.url),'utf8');
 const sets=vm.runInNewContext(source+';teacherSets');
@@ -185,8 +213,10 @@ test('class requests issue separate logins and isolate student and parent data',
     assert.equal((await request('/progress',{records:{},beds:[]},parentA.data.token)).status,403);
     assert.equal((await request('/parent-email-preference',{enabled:true},studentA.data.token)).status,403);
     assert.equal((await request('/report',{},parentA.data.token)).data.dailyEmail,false);
-    assert.equal((await request('/parent-email-preference',{enabled:true},parentA.data.token)).status,200);
+    assert.equal((await request('/parent-email-preference',{enabled:true,time:'25:00'},parentA.data.token)).status,400);
+    assert.equal((await request('/parent-email-preference',{enabled:true,time:'20:30'},parentA.data.token)).status,200);
     assert.equal((await request('/report',{},parentA.data.token)).data.dailyEmail,true);
+    assert.equal((await request('/report',{},parentA.data.token)).data.dailyEmailTime,'20:30');
     assert.equal((await request('/report',{},parentB.data.token)).data.dailyEmail,false);
     const event={id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',mode:'names',finished:Date.now(),
       areas:Array.from({length:17},(_,i)=>i===10?[3,3]:[0,0]),answers:3,seconds:40,completed:true};

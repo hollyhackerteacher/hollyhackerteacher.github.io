@@ -293,7 +293,7 @@ createServer(async (req,res) => {
         await outbound.sendMail({from:smtpUser || 'test@example.com',to:studentEmail,subject:'Your Apothecary study login',
           text:`Hi ${firstName},\n\nYour Apothecary study account is ready.\n\nGame: ${link}\nUsername: ${student.username}\nPassword: ${student.secret}\n\nPlease keep this login private. Questions or feature requests: davidbowmanbyu@gmail.com\n`});
         await outbound.sendMail({from:smtpUser || 'test@example.com',to:parentEmail,subject:'Your Apothecary parent login',
-          text:`Hi ${parentFirstName},\n\nYour parent dashboard is ready for ${firstName}'s Apothecary study account.\n\nDashboard: ${parentLink}\nUsername: ${parent.username}\nPassword: ${parent.secret}\n\nThis dashboard shows only the linked student's activity. To receive an optional daily study email, sign in and check “Email me a daily report.” It starts off and can be turned off any time. Questions or feature requests: davidbowmanbyu@gmail.com\n`});
+          text:`Hi ${parentFirstName},\n\nYour parent dashboard is ready for ${firstName}'s Apothecary study account.\n\nDashboard: ${parentLink}\nUsername: ${parent.username}\nPassword: ${parent.secret}\n\nThis dashboard shows only the linked student's activity. To receive an optional daily study email, sign in, check “Email me a daily report,” choose a Mountain-time delivery time, and save. It starts off and can be turned off any time. Questions or feature requests: davidbowmanbyu@gmail.com\n`});
         accounts.users[student.username]=student.stored;
         accounts.users[parent.username]=parent.stored;
         accounts.students[id]={studentUsername:student.username,parentUsername:parent.username};
@@ -349,7 +349,8 @@ createServer(async (req,res) => {
       if (session.role!=='parent') return send(403,{error:'Parent access required.'});
       const owned=studentState(session.studentId);
       return send(200,{records:owned.records,activity:owned.activity || [],extras:owned.extras || {},
-        streak:streakFor(owned.activity||[],now),dailyEmail:accounts.users[session.username]?.dailyEmail===true});
+        streak:streakFor(owned.activity||[],now),dailyEmail:accounts.users[session.username]?.dailyEmail===true,
+        dailyEmailTime:accounts.users[session.username]?.dailyEmailTime||'07:10'});
     }
     if (req.url==='/parent-email-preference' && req.method==='POST') {
       if(session.role!=='parent')return send(403,{error:'Parent access required.'});
@@ -357,9 +358,14 @@ createServer(async (req,res) => {
       if(!parent?.email)return send(400,{error:'Please contact support to link an email to this parent account.'});
       const input=await readJson(req);
       if(typeof input?.enabled!=='boolean')return send(400,{error:'Choose whether daily emails are on or off.'});
+      if(input.time!==undefined && (typeof input.time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)))
+        return send(400,{error:'Choose a valid delivery time.'});
+      const selectedTime=input.time||parent.dailyEmailTime||'07:10';
+      if(input.enabled && (!parent.dailyEmail||selectedTime!==parent.dailyEmailTime))parent.dailyEmailConfiguredAt=now;
       parent.dailyEmail=input.enabled;
+      parent.dailyEmailTime=selectedTime;
       saveAccounts();
-      return send(200,{dailyEmail:parent.dailyEmail});
+      return send(200,{dailyEmail:parent.dailyEmail,dailyEmailTime:parent.dailyEmailTime});
     }
     if (req.url==='/student-shares' && req.method==='POST') {
       if(session.role!=='student')return send(403,{error:'Student access required.'});

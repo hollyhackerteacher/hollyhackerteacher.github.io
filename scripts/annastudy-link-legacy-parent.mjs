@@ -4,9 +4,11 @@ import {randomBytes,scryptSync} from 'node:crypto';
 
 const directory=process.env.ANNASTUDY_DATA;
 const email=process.env.ANNASTUDY_LEGACY_PARENT_EMAIL?.trim().toLowerCase();
+const additional=process.env.ANNASTUDY_ADDITIONAL_PARENT_RECIPIENT?.trim().toLowerCase()||'';
 const passwordFile=process.env.ANNASTUDY_PARENT_PASSWORD_FILE;
 if(!directory||!email||!passwordFile||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
   throw new Error('Set data directory, valid parent email, and password file.');
+if(additional&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(additional))throw new Error('Invalid additional recipient.');
 const file=join(directory,'accounts.json');
 const accounts=JSON.parse(readFileSync(file,'utf8'));
 accounts.users ||= {};
@@ -29,6 +31,9 @@ if(!current){
 accounts.users.parent.dailyEmail=true;
 accounts.users.parent.dailyEmailTime='20:30';
 accounts.users.parent.dailyEmailConfiguredAt=Date.now();
+if(additional)accounts.users.parent.dailyEmailAdditionalRecipients=[...new Set([
+  ...(Array.isArray(accounts.users.parent.dailyEmailAdditionalRecipients)?
+    accounts.users.parent.dailyEmailAdditionalRecipients:[]),additional])];
 accounts.students.anna={studentUsername:'Anna',parentUsername:'parent'};
 const owner=statSync(file);
 writeFileSync(file+'.tmp',JSON.stringify(accounts),{mode:0o600});

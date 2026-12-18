@@ -30,7 +30,7 @@ let delivered=0;
 for(const [username,parent] of Object.entries(accounts.users||{})){
   if(parent.role!=='parent'||parent.dailyEmail!==true||!parent.email)continue;
   const date=forcedDate||dueReport(parent.dailyEmailTime||'07:10',Date.now(),parent.dailyEmailConfiguredAt||0);
-  if(!date||sent[date]?.[username])continue;
+  if(!date||sent[date]?.[username]===true)continue;
   const link=accounts.students?.[parent.studentId];
   if(link?.parentUsername!==username)continue;
   const student=accounts.users[link.studentUsername];
@@ -49,13 +49,21 @@ for(const [username,parent] of Object.entries(accounts.users||{})){
     `Estimated app time: ${appMinutes} minutes\n`+
     `Current study streak: ${streakFor(progress.activity||[]).current} days\n\n`+
     `This report includes only activity that reached the server. A zero can mean unsynced or offline play.\n`+
-    `View the full report or turn off daily emails: https://apothecaryquest.fireboltservices.com/?parent\n`+
+    `The parent account holder can view the full report or change email settings: https://apothecaryquest.fireboltservices.com/?parent\n`+
     `Questions: davidbowmanbyu@gmail.com\n`;
-  await mailer.sendMail({from:smtpUser||'test@example.com',to:parent.email,
-    subject:`Apothecary Quest student report — ${date}`,text:body});
-  sent[date] ||= {};
-  sent[date][username]=true;
-  save();
-  delivered++;
+  const validAddress=value=>typeof value==='string'&&value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  const recipients=[...new Set([parent.email,...(Array.isArray(parent.dailyEmailAdditionalRecipients)?
+    parent.dailyEmailAdditionalRecipients.slice(0,3):[])].filter(validAddress).map(value=>value.toLowerCase()))];
+  const completed=new Set(Array.isArray(sent[date]?.[username])?sent[date][username]:[]);
+  for(const recipient of recipients){
+    if(completed.has(recipient))continue;
+    await mailer.sendMail({from:smtpUser||'test@example.com',to:recipient,
+      subject:`Apothecary Quest student report — ${date}`,text:body});
+    completed.add(recipient);
+    sent[date] ||= {};
+    sent[date][username]=[...completed];
+    save();
+    delivered++;
+  }
 }
 console.log(`Daily parent reports sent: ${delivered} (Mountain time ${denverParts(Date.now()).date})`);

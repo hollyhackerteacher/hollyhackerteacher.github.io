@@ -38,16 +38,19 @@ test('Anna legacy parent link migrates without replacing login credentials',()=>
   writeFileSync(join(directory,'accounts.json'),JSON.stringify({users:{},students:{},shares:{}}));
   const run=()=>execFileSync(process.execPath,[fileURLToPath(new URL('../scripts/annastudy-link-legacy-parent.mjs',import.meta.url))],
     {cwd:fileURLToPath(root),env:{...process.env,ANNASTUDY_DATA:directory,
-      ANNASTUDY_LEGACY_PARENT_EMAIL:'davidbowmanbyu@gmail.com',ANNASTUDY_PARENT_PASSWORD_FILE:passwordFile}});
+      ANNASTUDY_LEGACY_PARENT_EMAIL:'davidbowmanbyu@gmail.com',
+      ANNASTUDY_ADDITIONAL_PARENT_RECIPIENT:'s_lore@hotmail.com',ANNASTUDY_PARENT_PASSWORD_FILE:passwordFile}});
   try{
     run();
     const first=JSON.parse(readFileSync(join(directory,'accounts.json'),'utf8'));
     assert.equal(first.users.parent.dailyEmailTime,'20:30');
+    assert.deepEqual(first.users.parent.dailyEmailAdditionalRecipients,['s_lore@hotmail.com']);
     assert.equal(first.students.anna.studentUsername,'Anna');
     assert.equal(first.users.parent.hash.length,64);
     run();
     const second=JSON.parse(readFileSync(join(directory,'accounts.json'),'utf8'));
     assert.equal(second.users.parent.hash,first.users.parent.hash);
+    assert.deepEqual(second.users.parent.dailyEmailAdditionalRecipients,['s_lore@hotmail.com']);
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
 const source=readFileSync(new URL('../annastudy/teacher-data.js',import.meta.url),'utf8');
@@ -227,13 +230,19 @@ test('class requests issue separate logins and isolate student and parent data',
     const digestParts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(Date.now());
     const digestPart=type=>digestParts.find(item=>item.type===type).value;
     const digestDate=`${digestPart('year')}-${digestPart('month')}-${digestPart('day')}`;
+    const accountsPath=join(directory,'accounts.json');
+    const digestAccounts=JSON.parse(readFileSync(accountsPath,'utf8'));
+    digestAccounts.users[loginFrom(messages[1]).username].dailyEmailAdditionalRecipients=['second-parent@example.com'];
+    writeFileSync(accountsPath,JSON.stringify(digestAccounts));
     const digest=()=>execFileSync(process.execPath,[fileURLToPath(new URL('../scripts/annastudy-parent-digest.mjs',import.meta.url)),digestDate],
       {cwd:fileURLToPath(root),env:{...process.env,NODE_ENV:'test',ANNASTUDY_TEST_MAIL_FILE:mailFile,ANNASTUDY_DATA:directory},encoding:'utf8'});
-    assert.match(digest(),/reports sent.*: 1/);
+    assert.match(digest(),/reports sent.*: 2/);
     assert.match(digest(),/reports sent.*: 0/);
     const digestMail=JSON.parse(readFileSync(mailFile,'utf8').trim().split('\n').at(-1));
-    assert.equal(digestMail.to,'parent1@example.com');
+    assert.equal(digestMail.to,'second-parent@example.com');
     assert.match(digestMail.text,/Recorded answer attempts: 3/);
+    const sentLedger=JSON.parse(readFileSync(join(directory,'parent-digest-sent.json'),'utf8'));
+    assert.deepEqual(sentLedger[digestDate][loginFrom(messages[1]).username],['parent1@example.com','second-parent@example.com']);
     assert.equal((await request('/parent-email-preference',{enabled:false},parentA.data.token)).status,200);
     assert.equal((await request('/guest-progress',{browserKey:'x',usage:[]})).status,401);
     const invite=await request('/share-teacher',{firstName:'Mira',lastInitial:'Q',teacherEmail:'teacher@example.com'},studentA.data.token);

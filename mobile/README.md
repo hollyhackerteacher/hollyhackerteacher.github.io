@@ -51,7 +51,9 @@ for each later Play upload.
 1. Create a [Play Console](https://play.google.com/console/) developer account.
    Google currently charges a one-time US$25 fee and verifies the account
    holder's identity. New personal accounts may also have a device verification
-   and closed testing requirement before public distribution.
+   and closed testing requirement before public distribution. Device
+   verification requires temporary access to a real, non-rooted Android phone
+   running Android 10 or newer; the Windows emulator cannot complete it.
 2. Complete release readiness before submission: add a prominent **Request
    account deletion** path inside the app and a public web page where a former
    user can request deletion. The current privacy page offers an email address,

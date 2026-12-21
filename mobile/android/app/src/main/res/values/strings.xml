@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Apothecary Quest</string>
+    <string name="title_activity_main">Apothecary Quest</string>
+    <string name="package_name">com.fireboltservices.apothecaryquest</string>
+    <string name="custom_url_scheme">com.fireboltservices.apothecaryquest</string>
+</resources>

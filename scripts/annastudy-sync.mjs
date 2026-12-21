@@ -13,7 +13,8 @@ const salt = randomBytes(16);
 const verifiers = {Anna:scryptSync(password, salt, 32)};
 if (process.env.ANNASTUDY_PARENT_PASSWORD) verifiers.parent=scryptSync(process.env.ANNASTUDY_PARENT_PASSWORD,salt,32);
 const activityModes = ['names','review','facts','clues','cases','definitions','boss','flashcards','garden'];
-const origins = new Set(['https://www.fireboltservices.com','https://apothecaryquest.fireboltservices.com']);
+const origins = new Set(['https://www.fireboltservices.com','https://apothecaryquest.fireboltservices.com',
+  'capacitor://localhost','https://localhost']);
 const siteUrl='https://apothecaryquest.fireboltservices.com/';
 mkdirSync(directory, {recursive:true,mode:0o700});
 const file = join(directory,'progress.json');

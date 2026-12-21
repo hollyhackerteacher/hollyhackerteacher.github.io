@@ -192,6 +192,12 @@ test('class requests issue separate logins and isolate student and parent data',
       headers:{Origin:'https://apothecaryquest.fireboltservices.com','Access-Control-Request-Method':'POST'}});
     assert.equal(newOrigin.status,204);
     assert.equal(newOrigin.headers.get('access-control-allow-origin'),'https://apothecaryquest.fireboltservices.com');
+    for(const origin of ['capacitor://localhost','https://localhost']){
+      const native=await fetch('http://127.0.0.1:'+port+'/login',{method:'OPTIONS',
+        headers:{Origin:origin,'Access-Control-Request-Method':'POST'}});
+      assert.equal(native.status,204);
+      assert.equal(native.headers.get('access-control-allow-origin'),origin);
+    }
     assert.equal((await request('/request-access',form(1,'incorrect'))).status,400);
     assert.equal((await request('/request-access',form(1))).status,200);
     assert.equal((await request('/request-access',form(2))).status,200);

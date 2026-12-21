@@ -1,0 +1,9 @@
+{
+  "appId": "com.fireboltservices.apothecaryquest",
+  "appName": "Apothecary Quest",
+  "webDir": "www",
+  "server": {
+    "hostname": "localhost",
+    "androidScheme": "https"
+  }
+}

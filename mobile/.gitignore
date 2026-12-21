@@ -1,0 +1,11 @@
+node_modules/
+www/
+android/.gradle/
+android/.idea/
+android/local.properties
+android/**/build/
+android/captures/
+ios/Pods/
+ios/DerivedData/
+*.keystore
+*.jks

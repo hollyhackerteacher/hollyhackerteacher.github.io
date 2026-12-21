@@ -40,6 +40,60 @@ To regenerate the editable, code-drawn icon and launch images, install Pillow
 (`python -m pip install Pillow`) and run `python scripts/generate-branding.py`.
 The generated artwork is committed, so Pillow is not needed for normal builds.
 
+## Publish on Google Play
+
+Google Play uses a signed Android App Bundle (`.aab`), not the debug APK above.
+The Android package name is `com.fireboltservices.apothecaryquest`; keep it
+stable after the first Play release. The app currently uses version code `1`
+and version name `1.0` in `android/app/build.gradle`. Increase the version code
+for each later Play upload.
+
+1. Create a [Play Console](https://play.google.com/console/) developer account.
+   Google currently charges a one-time US$25 fee and verifies the account
+   holder's identity. New personal accounts may also have a device verification
+   and closed testing requirement before public distribution.
+2. Complete release readiness before submission: add a prominent **Request
+   account deletion** path inside the app and a public web page where a former
+   user can request deletion. The current privacy page offers an email address,
+   but the account screen does not yet have that direct path. Fulfill requests
+   by deleting the account and its associated progress. Also prepare a separate,
+   reusable student reviewer account; Play reviewers must be able to sign in
+   without waiting for a class join approval or one-time code.
+3. In Play Console, click **Create app**. Name it **Apothecary Quest**, classify
+   it as a **Game**, choose **Free**, provide the support email, and complete
+   the required declarations. Use the package name above. Fill in the dashboard
+   tasks: store listing text, screenshots and graphics, app category, content
+   rating, target audience, privacy policy URL, Data safety, account deletion
+   URL, and **App access** reviewer credentials. Describe the actual student and
+   parent email collection and progress storage accurately in Data safety.
+4. In Windows PowerShell, from `mobile`, run `npm ci` and `npm run sync`. Open
+   Android Studio with `npx cap open android` and wait for Gradle Sync to finish.
+   Choose **Build → Generate Signed Bundle / APK**. Select **Android App
+   Bundle**, then **Next**.
+5. At **Key store path**, choose **Create new**. Save the upload `.jks` outside
+   this repository and back it up securely. Enter a strong keystore password,
+   an alias (for example `apothecary-upload`), a key password, validity, and
+   your certificate identity fields. Return to the signing screen, select the
+   new key and alias, choose the **release** variant, and click **Create**.
+   Android Studio reports the signed `.aab` location when finished. Do not
+   commit the keystore or passwords. Google Play App Signing will hold the app
+   signing key; this local key is your upload key.
+6. In Play Console, use **Test and release → Testing → Internal testing → Create
+   new release** to upload the `.aab` first. Add a tester's Google account,
+   install from the opt-in link, and test sign-in, practice, sync, and account
+   deletion on a real device. The emulator check here is useful but cannot
+   replace a real-device and Play-delivered build check.
+7. If Play Console requires closed testing for your personal account, create a
+   closed testing release and keep at least 12 testers opted in continuously
+   for 14 days. Then apply for production access from the Play Console
+   dashboard. Once approved, create a **Production** release using the tested
+   bundle, review the declarations, and submit it for Google's review.
+
+For later releases, increase `versionCode`, run `npm run sync`, generate a new
+signed bundle with the same upload key, and submit it to the appropriate track.
+The Android target SDK is currently API 37, which exceeds Google's current
+minimum for new app submissions.
+
 ## First iPhone build: detailed Mac steps
 
 These steps start from a Mac that has never opened this project. Xcode and its

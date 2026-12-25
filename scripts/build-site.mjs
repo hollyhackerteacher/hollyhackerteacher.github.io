@@ -1,4 +1,4 @@
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,3 +23,13 @@ for (const path of ['index.html', 'styles.css', 'script.js', 'shop.mjs', 'CNAME'
       !source.replaceAll('\\', '/').endsWith('/assets/inventory.json')
   });
 }
+
+// Ubuntu proxies /_sync. GitHub Pages needs the public API origin.
+const quest = new URL('annastudy/index.html', output);
+const html = await readFile(quest, 'utf8');
+const localSync = '<meta name="annastudy-sync-api" content="/_sync">';
+if (html.split(localSync).length !== 2) {
+  throw new Error('Expected exactly one Ubuntu sync endpoint in the Quest source.');
+}
+await writeFile(quest, html.replace(localSync,
+  '<meta name="annastudy-sync-api" content="https://annastudy-api.fireboltservices.com">'));

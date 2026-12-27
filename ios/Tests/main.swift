@@ -54,3 +54,24 @@ preview.advance(0, now: 101)
 preview.beds[0] = Bed(type: 0, planted: 101)
 precondition(preview.records["0"]?.stage == 2)
 precondition(parent.previewProgress.records["0"]?.stage == 1 && parent.previewProgress.beds[0] == nil)
+
+for mode in QuestMode.allCases {
+    let deck = mode.deck(catalog, day: 20000)
+    precondition(deck.count == mode.count && Set(deck.map { $0.id }).count == mode.count)
+}
+let daily = QuestMode.daily.deck(catalog, day: 20000)
+precondition(daily.map { $0.id } == QuestMode.daily.deck(catalog, day: 20000).map { $0.id })
+var shop = Adventure()
+shop.finish(.potion, hits: 2, route: 0, day: 1)
+precondition(shop.recipes == 0)
+shop.finish(.potion, hits: 3, route: 1, day: 1)
+shop.finish(.speed, hits: 8, route: 0, day: 1)
+shop.finish(.dungeon, hits: 6, route: 2, day: 1)
+shop.merge(Adventure(shop: 2, speed: 3, recipes: 1))
+precondition(shop.shop == 2 && shop.speed == 8 && shop.recipes == 3 && shop.vaults == 4)
+precondition(shop.materials([:]) == 16)
+precondition(shop.ready(0, mastery: 0, streak: 0))
+let oldSave = try JSONDecoder().decode(Progress.self, from: Data("""
+{"records":{},"beds":[null,null,null,null,null,null,null,null],"usage":[],"streak":1}
+""".utf8))
+precondition(oldSave.shopState.shop == 0)

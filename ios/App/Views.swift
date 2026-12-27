@@ -12,6 +12,15 @@ struct World: View {
                 let due = catalog.cards.filter { (progress.records[String($0.id)]?.due ?? Int.max) <= milliseconds() }
                 Banner(title: "Apothecary Quest", subtitle: "\(mastered) of \(catalog.cards.count) mastered · \(progress.streak) day streak")
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                NavigationLink {
+                    AdventureShop(catalog: catalog)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Image("Apothecary").resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 14))
+                        Text("Enter your apothecary").font(.headline)
+                        Text("Solo adventures · Shop · Creatures").font(.caption)
+                    }
+                }
                 StudentNudge()
                 Section("Today") {
                     SyncStatus()
@@ -362,11 +371,24 @@ struct FamilyBoard: View {
                         ForEach(family.goals) { goal in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(goal.title).font(.headline)
-                                Label(goal.reward, systemImage: "gift")
+                                let sealed = goal.mystery == true && goal.opened == nil
+                                Label(sealed && !store.isParent ? "Mystery chest" : goal.reward,
+                                      systemImage: sealed ? "lock.fill" : "gift.fill")
+                                    .font(goal.opened == nil ? .body : .headline)
+                                    .id(goal.opened)
+                                    .transition(.scale.combined(with: .opacity))
+                                    .animation(.spring(), value: goal.opened)
                                 if goal.given != nil { Text("Reward given") }
                                 else if goal.earned != nil {
                                     Text("Reward earned").bold()
-                                    if store.isParent { control("Reward given", "give", goal) }
+                                    if sealed {
+                                        if store.isParent { Text("Waiting for your child to open it") }
+                                        else if !store.isPreview {
+                                            Button("Open mystery chest") {
+                                                Task { _ = await store.familyAction("open", fields: ["id": goal.id]) }
+                                            }.buttonStyle(.borderedProminent).disabled(store.updating)
+                                        }
+                                    } else if store.isParent { control("Reward given", "give", goal) }
                                 } else {
                                     if goal.kind == "custom" {
                                         if store.isParent { control("Confirm completion", "confirm", goal) }
@@ -420,6 +442,7 @@ struct NewGoal: View {
     @State private var title = ""
     @State private var target = 10
     @State private var reward = ""
+    @State private var mystery = false
 
     var body: some View {
         NavigationStack {
@@ -427,6 +450,7 @@ struct NewGoal: View {
                 Section("What counts?") {
                     Picker("Goal", selection: $kind) {
                         Text("Total cards mastered").tag("mastery")
+                        Text("New cards from now").tag("new")
                         Text("Study streak").tag("streak")
                         Text("Custom goal").tag("custom")
                     }
@@ -434,7 +458,7 @@ struct NewGoal: View {
                     if kind == "custom" { TextField("Explain five cards to me", text: $title) }
                     else {
                         Stepper("\(target) \(kind == "mastery" ? "cards" : "days")", value: $target, in: 1...(kind == "mastery" ? 280 : 365))
-                        Text("Existing mastery and the current streak count.").font(.caption)
+                        Text(kind == "new" ? "Only cards mastered after this goal is created count." : "Existing mastery and the current streak count.").font(.caption)
                     }
                 }
                 Section("Reward") {
@@ -444,17 +468,389 @@ struct NewGoal: View {
                             Button(idea) { reward = idea }
                         }
                     }
+                    Toggle("Hide in a mystery chest until earned", isOn: $mystery)
                     Text("You confirm custom goals and give rewards yourself. The game cannot change Screen Time or transfer money.").font(.caption)
                 }
                 Button("Add goal") {
                     Task {
-                        if await store.familyAction("create", fields: ["kind":kind, "title":title, "target":target, "reward":reward]) { dismiss() }
+                        if await store.familyAction("create", fields: ["kind":kind, "title":title, "target":target, "reward":reward, "mystery":mystery]) { dismiss() }
                     }
                 }.disabled(store.updating || store.busy || reward.isEmpty || reward.utf16.count > 80 ||
                            (kind == "custom" && (title.isEmpty || title.utf16.count > 100)))
                 if !store.notice.isEmpty { Text(store.notice) }
             }.navigationTitle("New family goal")
                 .toolbar { Button("Cancel") { dismiss() } }
+        }
+    }
+}
+
+// MARK: - Apothecary and solo adventures
+
+private struct AdventureShop: View {
+    let catalog: Catalog
+    @EnvironmentObject private var store: Store
+    @State private var hatch: String?
+    private var book: Adventure { store.progress.shopState }
+    private var tier: Int { book.shop }
+    private var materials: Int { book.materials(store.progress.records) }
+
+    var body: some View {
+        List {
+            Section {
+                Image("Apothecary").resizable().scaledToFit()
+                    .saturation(tier == 0 ? 0.45 : 1)
+                    .overlay(alignment: .bottomLeading) {
+                        HStack {
+                            ForEach(0..<3, id: \.self) { i in
+                                if book.decor & (1 << i) != 0 {
+                                    Text(String(Adventure.decorations[i].prefix(1))).font(.largeTitle)
+                                }
+                            }
+                        }.padding(8)
+                    }.listRowInsets(EdgeInsets())
+                Text(["Walk-in customers","🌿 Herb courier","🦉 Owl assistant","🧙 Guild merchants","🐉 Dragon assistant","🏘️ Village festival"][tier])
+                Text("✦ \(materials) materials · \(book.medals.nonzeroBitCount)/6 medals").bold()
+                if tier < 5 {
+                    let cost = Adventure.costs[tier + 1]
+                    ProgressView(value: Double(min(materials, cost)), total: Double(cost))
+                    Button("Build \(Adventure.shops[tier + 1]) · \(cost) materials") {
+                        store.updateAdventure { $0.shop = min(5, $0.shop + 1) }
+                    }.disabled(materials < cost)
+                }
+                Text("Earn materials from study stars and first clears. Building keeps your stars.").font(.caption)
+            }
+            Section("Choose an adventure") {
+                ForEach(QuestMode.allCases) { mode in
+                    NavigationLink {
+                        if mode == .memory {
+                            PairGame(catalog: catalog)
+                        } else if mode == .dungeon {
+                            DungeonDoors(catalog: catalog)
+                        } else {
+                            Expedition(catalog: catalog, mode: mode, route: recipe)
+                        }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(mode.title + (book.medals & (1 << mode.id) != 0 ? " ✓" : "")).bold()
+                            Text(mode.hint).font(.subheadline)
+                            if mode == .speed { Text("Best \(book.speed)/10").font(.caption) }
+                            if mode == .daily && book.daily == Adventure.today { Text("Cleared today").font(.caption) }
+                        }
+                    }
+                }
+            }
+            nursery
+            Section("Furnish the shop") {
+                ForEach(0..<3, id: \.self) { i in
+                    let placed = book.decor & (1 << i) != 0
+                    Button(Adventure.decorations[i] + (placed ? " ✓" : " · Level \(i + 2)")) {
+                        store.updateAdventure { $0.decor |= 1 << i }
+                    }.disabled(placed || tier < i + 1)
+                }
+            }
+            Section("Hire assistants") {
+                hire("🦉 Owl · Remove two wrong answers once per dungeon", tier: 2, flag: 8)
+                hire("🐉 Dragon · Guide each brew", tier: 4, flag: 16)
+            }
+            Section("Collection") {
+                ForEach(0..<3, id: \.self) { i in
+                    Label(book.recipes & (1 << i) == 0 ? "Locked potion \(i + 1)" : Adventure.potions[i],
+                          systemImage: book.recipes & (1 << i) == 0 ? "lock" : "sparkles")
+                    Label(Adventure.halls[i], systemImage: book.vaults & (1 << i) == 0 ? "lock" : "trophy.fill")
+                }
+            }
+        }.navigationTitle(Adventure.shops[tier])
+    }
+
+    private func hire(_ skill: String, tier level: Int, flag: Int) -> some View {
+        let active = book.decor & flag != 0
+        return Button(skill + (active ? " ✓" : " · Lv \(level + 1)")) {
+            store.updateAdventure { $0.decor |= flag }
+        }.disabled(active || tier < level)
+    }
+
+    private var recipe: Int {
+        (0..<3).first { book.recipes & (1 << $0) == 0 } ?? Adventure.today % 3
+    }
+
+    private var nursery: some View {
+        Section("Creature nursery") {
+            if let hatch { Text(hatch).font(.title).transition(.scale) }
+            ForEach(0..<6, id: \.self) { i in
+                let owned = book.pets & (1 << i) != 0
+                let count = store.progress.records.values.filter { $0.stage == 3 }.count
+                let ready = book.ready(i, mastery: count, streak: store.progress.bestStreak ?? store.progress.streak)
+                if owned { Text(Adventure.petsList[i] + " ✓") }
+                else if ready {
+                    Button(i == 3 ? "Evolve Sprig" : "🥚 Hatch mystery egg") {
+                        withAnimation(.spring()) {
+                            hatch = Adventure.petsList[i]
+                            store.updateAdventure { $0.pets |= 1 << i }
+                        }
+                    }
+                } else { Label(Adventure.needs[i], systemImage: "lock") }
+            }
+        }
+    }
+}
+
+private struct DungeonDoors: View {
+    let catalog: Catalog
+    var body: some View {
+        List {
+            Text("Cast six spells in ten cards. Each enemy takes two hits. A miss shows the correct answer.")
+            ForEach(0..<3, id: \.self) { i in
+                NavigationLink(Adventure.halls[i] + " " + Adventure.foes[i].joined()) {
+                    Expedition(catalog: catalog, mode: .dungeon, route: i)
+                }
+            }
+        }.navigationTitle("Choose a dungeon")
+    }
+}
+
+private struct Expedition: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let mode: QuestMode
+    @State private var route: Int
+    @State private var day: Int
+    @State private var questions: [Question]
+    @State private var event = Usage(mode: "names")
+    @State private var hits = 0
+    @State private var selection: String?
+    @State private var remaining = 45
+    @State private var shown = Date()
+    @State private var ended = false
+    @State private var brewing = false
+    @State private var step = 0
+    @State private var fizzled = false
+    @State private var hintCard: Int?
+    private var ingredients: [String] {
+        store.progress.shopState.shop >= 3 ? ["🌠 Comet silk","🔮 Prism dust","🪷 Night lotus"] : Adventure.ingredients
+    }
+    private var customer: String {
+        store.progress.shopState.shop == 5 ? ["👑 The moon queen","🦄 The star rider","🧞 The sea genie"][route] : Adventure.visitors[route]
+    }
+
+    init(catalog: Catalog, mode: QuestMode, route: Int) {
+        self.mode = mode
+        _route = State(initialValue: route)
+        let today = Adventure.today
+        _day = State(initialValue: today)
+        let cards = mode.deck(catalog, day: today)
+        _questions = State(initialValue: cards.map { Question($0, pool: catalog.cards, mode: "names") })
+    }
+
+    private var index: Int { event.answers - (selection == nil ? 0 : 1) }
+    private var won: Bool { hits >= mode.goal }
+    private var hit: Bool { selection != nil && selection == questions[index].answer }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if ended { result }
+                else if brewing { cauldron }
+                else {
+                    scene
+                    question(questions[index])
+                }
+            }.padding().frame(maxWidth: 620)
+        }.navigationTitle(mode.title).navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard mode == .speed else { return }
+            let deadline = Date().addingTimeInterval(45)
+            while !Task.isCancelled && !ended {
+                remaining = max(0, Int(ceil(deadline.timeIntervalSinceNow)))
+                if remaining == 0 { finish(); break }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+        }
+    }
+
+    @ViewBuilder private var scene: some View {
+        if mode == .dungeon {
+            let before = hits - (hit ? 1 : 0)
+            let enemy = min(2, before / 2)
+            Banner(title: Adventure.halls[route], subtitle: "\(enemy == 2 ? "Boss" : "Guard") · \(2 - before % 2 - (hit ? 1 : 0)) HP")
+            ZStack {
+                Text(Adventure.foes[route][enemy]).font(.system(size: 72)).offset(x: hit && !reduced ? 16 : 0)
+                if hit { Text("✨").font(.largeTitle).transition(reduced ? .identity : .move(edge: .leading)) }
+            }.frame(maxWidth: .infinity)
+        } else if mode == .potion {
+            Banner(title: Adventure.potions[route], subtitle: customer + " · \(hits)/3 ingredients")
+        } else if mode == .speed {
+            ProgressView("\(remaining)s left · \(hits) correct", value: Double(remaining), total: 45)
+        } else if mode == .daily {
+            Text("Today’s mystery · Four correct answers unlock a relic.").font(.headline)
+        }
+    }
+
+    private func question(_ q: Question) -> some View {
+        Group {
+            Text("Card \(index + 1) of \(questions.count)").font(.caption)
+            Text(q.prompt).font(.title2.bold())
+            if mode == .dungeon && store.progress.shopState.decor & 8 != 0 && hintCard == nil && selection == nil {
+                Button("🦉 Ask the owl") { hintCard = index }
+            }
+            ForEach(q.choices, id: \.self) { choice in
+                Button {
+                    guard selection == nil && !ended else { return }
+                    let good = choice == q.answer
+                    withAnimation(reduced ? nil : .spring()) {
+                        selection = choice
+                        if good { hits += 1 }
+                    }
+                    let done = event.answers + 1 == questions.count || ((mode == .potion || mode == .dungeon) && won)
+                    event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown), last: done)
+                    store.answer(q, correct: good, event: event)
+                } label: {
+                    HStack {
+                        Text(choice).multilineTextAlignment(.leading)
+                        Spacer()
+                        if selection != nil && choice == q.answer { Image(systemName: "checkmark.circle.fill") }
+                        else if selection == choice { Image(systemName: "xmark.circle").foregroundColor(.red) }
+                    }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }.buttonStyle(.plain)
+                    .disabled(hintCard == index && q.choices.filter { $0 != q.answer }.prefix(2).contains(choice))
+            }
+            if selection != nil {
+                Text(hit ? positive : "Remember: " + q.answer).bold()
+                Button(event.completed ? (mode == .potion && won ? "Brew" : "Results") : "Next card") {
+                    if event.completed {
+                        if mode == .potion && won { brewing = true }
+                        else { finish() }
+                    } else { selection = nil; shown = Date() }
+                }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private var positive: String {
+        if mode == .dungeon { return "✨ Spell hit!" }
+        if mode == .potion { return "Collected " + ingredients[(route + hits + 2) % 3] }
+        return "Correct!"
+    }
+
+    private var cauldron: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("⚗️").font(.system(size: 78)).rotationEffect(.degrees(reduced ? 0 : Double(step) * 15))
+            Text("Brew " + Adventure.potions[route]).font(.title.bold())
+            Text((0..<3).map { ingredients[(route + $0) % 3] }.joined(separator: " → "))
+            if store.progress.shopState.decor & 16 != 0 {
+                Text("🐉 Next: " + ingredients[(route + step) % 3])
+            }
+            Text(fizzled ? "Fizzled! Start over." : "\(step) of 3 stirred in")
+            ForEach(0..<3, id: \.self) { i in
+                Button(ingredients[i]) {
+                    withAnimation(reduced ? nil : .spring()) {
+                        fizzled = i != (route + step) % 3
+                        step = fizzled ? 0 : step + 1
+                    }
+                    if step == 3 { finish() }
+                }.buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private func finish() {
+        guard !ended else { return }
+        ended = true
+        if mode == .speed && !event.completed && event.answers > 0 {
+            event.completed = true
+            store.recordRound(event)
+        }
+        store.updateAdventure { $0.finish(mode, hits: hits, route: route, day: day) }
+    }
+
+    private var result: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Banner(title: won ? "🏅 Adventure complete" : "Try another expedition", subtitle: "\(hits) of \(event.answers) correct")
+            if won && mode == .potion { Text(Adventure.effects[route]) }
+            if won && mode == .dungeon { Text("🗝️ " + Adventure.halls[route] + " treasure recovered!") }
+            if won && mode == .daily { Text("Today’s relic " + ["🪶","💍","🧭","🪬","🪞","💎","🪈"][day % 7]) }
+            if mode == .speed { Text("Personal best \(store.progress.shopState.speed)/10") }
+            ForEach(event.missed, id: \.drugId) { miss in
+                Text(miss.prompt + " → " + miss.correct)
+            }
+            Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
+        }
+    }
+}
+
+private struct PairGame: View {
+    struct Tile: Identifiable {
+        let id: Int
+        let card: Card
+        let text: String
+    }
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var tiles: [Tile]
+    @State private var first: Tile?
+    @State private var second: Tile?
+    @State private var found = Set<Int>()
+    @State private var missed = Set<Int>()
+    @State private var tries = 0
+    @State private var shown = Date()
+    @State private var event = Usage(mode: "garden")
+    let catalog: Catalog
+
+    init(catalog: Catalog) {
+        self.catalog = catalog
+        let cards = QuestMode.memory.deck(catalog, day: Adventure.today)
+        _tiles = State(initialValue: cards.flatMap { card in
+            [Tile(id: card.id * 2, card: card, text: card.brands[0]),
+             Tile(id: card.id * 2 + 1, card: card, text: card.generic)]
+        }.shuffled())
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                Banner(title: "\(found.count) of 4 pairs", subtitle: "\(tries) turns · Match each brand to its generic name.")
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
+                    ForEach(tiles) { tile in
+                        let matched = found.contains(tile.card.id)
+                        let visible = matched || first?.id == tile.id || second?.id == tile.id
+                        Button { flip(tile) } label: {
+                            Text(visible ? tile.text : "✦").frame(maxWidth: .infinity, minHeight: 96)
+                                .background(matched ? Color.guild.opacity(0.22) : Color.secondary.opacity(0.12),
+                                            in: RoundedRectangle(cornerRadius: 16))
+                        }.buttonStyle(.plain).disabled(matched || second != nil)
+                    }
+                }
+                if second != nil {
+                    Button("Try another pair") { first = nil; second = nil }.buttonStyle(.bordered)
+                }
+                if found.count == 4 {
+                    Text("🏅 All matched! \(4 - missed.count) pairs on the first try.")
+                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
+                }
+            }.padding()
+        }.navigationTitle("Memory Match")
+    }
+
+    private func flip(_ tile: Tile) {
+        guard let previous = first else { first = tile; return }
+        guard previous.id != tile.id && second == nil else { return }
+        tries += 1
+        let card = tile.card
+        guard previous.card.id == card.id else {
+            missed.insert(previous.card.id)
+            missed.insert(card.id)
+            second = tile
+            return
+        }
+        first = nil
+        found.insert(card.id)
+        let q = Question(card, pool: catalog.cards, mode: "names")
+        let good = !missed.contains(card.id)
+        event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown), last: found.count == 4)
+        store.answer(q, correct: good, event: event)
+        shown = Date()
+        if found.count == 4 {
+            store.updateAdventure { $0.finish(.memory, hits: 4, route: 0, day: Adventure.today) }
         }
     }
 }

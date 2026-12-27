@@ -55,6 +55,7 @@ textarea{display:block;width:min(100%,42rem);font:inherit;color:var(--ink);backg
 body:has(#child-preview[open]){overflow:hidden}
 .preview-game footer{display:none}
 </style>
+<link rel="stylesheet" href="./adventure.css">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to game</a>
@@ -277,6 +278,7 @@ function home() {
   if(!childPreview && !teacherDemoView)document.querySelector('#share-teacher').onclick=()=>openTeacherSharing();
   document.querySelector('#mentor-shortcut').onclick = mentorDesk;
   mountWorld();
+  if(window.QuestAdventure)QuestAdventure.mount();
 }
 function focusTitle() {
   const title = main.querySelector('h2');
@@ -758,7 +760,7 @@ async function syncProgress() {
   const sentActivity=pendingActivity.slice(0,30);
   const sentUsage=pendingUsage.slice(0,15);
   try {
-    const response = await api('/progress',{records,beds:sentBeds,extras,activity:sentActivity,usage:sentUsage,browserKey:sentBrowser});
+    const response = await api('/progress',{adventure:window.QuestAdventure?.save(),records,beds:sentBeds,extras,activity:sentActivity,usage:sentUsage,browserKey:sentBrowser});
     if (sessionToken!==sentToken || browserKey!==sentBrowser) return;
     if (response.status===401) {
       setSession('');
@@ -786,6 +788,7 @@ async function syncProgress() {
           (incoming.stage===local.stage && incoming.due>local.due))) records[id]=incoming;
     }
     acknowledgeUsage(cloud,sentUsage);
+    if(cloud.adventure)window.QuestAdventure?.merge(cloud.adventure);
     if(cloud.extras)mergeCloudExtras(cloud.extras);
     if(cloud.streak){streakStatus=cloud.streak;document.querySelectorAll('[data-streak-summary]').forEach(node=>node.textContent=`${streakStatus.current} day streak · Best ${streakStatus.best} days · ${streakStatus.qualifiedToday?'Today complete':'Answer 3 questions today'}`);}
     backfillMasteryAwards();
@@ -982,12 +985,14 @@ function parentLogin(message='') {
 }
 function goalCards(family,parent){
   return family.goals.map(g=>{
+    const sealed=g.mystery&&!g.opened;
     const status=g.given?'Reward given':g.earned?'Reward earned':g.kind==='custom'?'Parent checks completion':g.current+' / '+g.target;
     const action=(name,label)=>'<button type="button" data-action="'+name+'" data-goal="'+esc(g.id)+'">'+label+'</button>';
     return '<article class="family-card"><strong>'+esc(g.title)+'</strong><div>'+esc(status)+'</div>'+
       (!g.earned && g.kind!=='custom'?'<progress aria-label="Goal progress" value="'+Number(g.current)+'" max="'+Number(g.target)+'"></progress>':'')+
-      '<p>🎁 '+esc(g.reward)+'</p>'+
-      (parent&&!g.given?'<div class="row">'+(g.earned?action('give','Reward given'):
+      '<p class="'+(g.opened?'chest-reveal':'')+'">'+(sealed?'🔒 ':'🎁 ')+esc(sealed&&!parent?'Mystery chest':g.reward)+'</p>'+
+      (sealed && g.earned ? (parent?'Waiting for your child to open it':childPreview?'Ready to open':action('open','Open mystery chest')):'')+
+      (parent&&!g.given&&!(sealed&&g.earned)?'<div class="row">'+(g.earned?action('give','Reward given'):
         (g.kind==='custom'?action('confirm','Confirm completed'):'')+action('remove','Remove'))+'</div>':'')+'</article>';
   }).join('');
 }
@@ -1025,13 +1030,13 @@ function setupParentFamily(family,token){
     fields.targetCount.parentElement.hidden=custom;
     fields.targetCount.required=!custom;
     fields.targetCount.disabled=custom;
-    fields.targetCount.max=fields.kind.value==='mastery'?280:365;
+    fields.targetCount.max=fields.kind.value==='streak'?365:280;
   }
   fields.kind.onchange=choose;
   choose();
   form.onsubmit=e=>{
     e.preventDefault();
-    update({action:'create',kind:fields.kind.value,title:fields.description.value,target:Number(fields.targetCount.value),reward:fields.reward.value});
+    update({action:'create',kind:fields.kind.value,title:fields.description.value,target:Number(fields.targetCount.value),reward:fields.reward.value,mystery:fields.mystery.checked});
   };
   find('#send-nudge').onsubmit=e=>{
     e.preventDefault();
@@ -1045,7 +1050,7 @@ function setupParentFamily(family,token){
   };
 }
 let familyRequest=0;
-async function refreshFamily(id,family){
+async function refreshFamily(id,family,action='dismiss'){
   const token=sessionToken;
   if(!token || parentView || teacherView || teacherDemoView || document.visibilityState==='hidden')return;
   const serial=++familyRequest;
@@ -1053,7 +1058,7 @@ async function refreshFamily(id,family){
   if(!box)return;
   try{
     if(!family){
-      const response=await api('/family',id?{action:'dismiss',id}:{action:'read'});
+      const response=await api('/family',id?{action,id}:{action:'read'});
       if(!response.ok)throw new Error();
       family=(await response.json()).family;
     }
@@ -1068,8 +1073,16 @@ async function refreshFamily(id,family){
     box.dataset.render=html;
     box.innerHTML=html;
     if(open && box.querySelector('details'))box.querySelector('details').open=true;
-    if(show)box.querySelector('button').onclick=()=>refreshFamily(nudge.id);
-  }catch{if(id && token===sessionToken && box.querySelector('button'))box.querySelector('button').textContent='Retry acknowledgement';}
+    if(show)box.querySelector('#got-it').onclick=()=>refreshFamily(nudge.id);
+    for(const button of box.querySelectorAll('[data-action=open]')){
+      button.onclick=()=>refreshFamily(button.dataset.goal,null,'open');
+    }
+  }catch{
+    if(id && token===sessionToken){
+      const button=action==='open'?box.querySelector('[data-action=open]'):box.querySelector('#got-it');
+      if(button)button.textContent='Try again';
+    }
+  }
 }
 // Run the game in a disposable document so even timers and unfinished rounds
 // disappear on exit. Pass only game state, never a login or the report history.
@@ -1083,8 +1096,8 @@ function openChildPreview(data){
   frame.src='?child-preview';
   frame.addEventListener('load',()=>{
     if(!dialog.open)return;
-    const {records,beds,extras,streak,family}=data;
-    frame.contentWindow.startChildPreview(structuredClone({records,beds,extras,streak,family}));
+    const {records,beds,extras,streak,family,adventure}=data;
+    frame.contentWindow.startChildPreview(structuredClone({records,beds,extras,streak,family,adventure}));
   },{once:true});
   dialog.querySelector('button').onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
@@ -1099,6 +1112,7 @@ function startChildPreview(snapshot){
   if(snapshot.beds?.length===8)beds=snapshot.beds;
   streakStatus=snapshot.streak;
   mergeCloudExtras(snapshot.extras||{});
+  window.QuestAdventure?.merge(snapshot.adventure);
   const family=snapshot.family;
   if(family){
     const box=document.querySelector('#student-family');
@@ -1161,12 +1175,13 @@ async function loadParentReport() {
       <div class="family-list"></div>
       <div class="family-grid">
         <form id="new-goal"><h4>Set a goal</h4>
-          <label>Goal<select name="kind"><option value="mastery">Total cards mastered</option><option value="streak">Study streak in days</option><option value="custom">Custom goal</option></select></label>
+          <label>Goal<select name="kind"><option value="mastery">Total cards mastered</option><option value="new">New cards mastered from now</option><option value="streak">Study streak in days</option><option value="custom">Custom goal</option></select></label>
           <label>Target<input name="targetCount" type="number" min="1" value="10" required></label>
           <label hidden>What should they achieve?<input name="description" maxlength="100" placeholder="Explain five cards to me"></label>
           <label>Reward<input name="reward" maxlength="80" required list="reward-ideas" placeholder="30 minutes of screen time"></label>
           <datalist id="reward-ideas"><option value="30 minutes of screen time"><option value="Favorite candy"><option value="$5 allowance"></datalist>
-          <p>Existing mastery and current streak count. You confirm custom goals and give rewards yourself.</p>
+          <label><span><input style="width:auto" type="checkbox" name="mystery"> Hide the reward in a mystery chest until earned</span></label>
+          <p>Existing mastery counts for total goals only. You confirm custom goals and give rewards yourself.</p>
           <button class="primary">Add goal</button>
         </form>
         <form id="send-nudge"><h4>Send encouragement</h4>
@@ -1451,6 +1466,7 @@ if(parentView && !childPreview)setInterval(()=>heartbeat(parentToken),60000);
 
 </script>
 <script src="./map.js"></script>
+<script src="./adventure.js"></script>
 <script src="./expansion.js?v=streak-20261218"></script>
 <script src="./teacher.js"></script>
 </body>

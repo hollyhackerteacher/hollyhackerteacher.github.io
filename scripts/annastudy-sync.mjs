@@ -252,13 +252,29 @@ function saveProgress(updated,id='anna') {
 
 // Family data never comes from a progress upload or a client-selected student ID.
 const nudgeLifetime=86400000;
-function familyView(state,now,streak){
+// Durable collectibles merge by union. A replay or an older client can never
+// spend a material twice or undo a later unlock on another device.
+function mergeAdventure(old={},incoming={},now){
+  const result={};
+  for(const [name,limit] of Object.entries({shop:5,speed:10,daily:Math.floor(now/86400000),pets:63,recipes:7,vaults:7,medals:63,decor:31})){
+    const item=incoming?.[name];
+    const value=Number.isInteger(item)&&item>=0&&item<=limit?item:0;
+    result[name]=['shop','speed','daily'].includes(name)?Math.max(old[name]||0,value):(old[name]||0)|value;
+  }
+  return result;
+}
+function masteryCount(state){
+  return Object.entries(state.records).filter(([id,r])=>Number(id)<280 && r.stage===3).length;
+}
+function familyView(state,now,streak,parent=false){
   const {goals=[],nudge}=state.family||{};
   if(!goals.length && !nudge)return {goals:[],nudge:null};
-  const mastery=Object.entries(state.records).filter(([id,r])=>Number(id)<280 && r.stage===3).length;
+  const mastery=masteryCount(state);
   streak ??= goals.some(g=>g.kind==='streak' && !g.earned)?streakFor(state.activity||[],now).current:0;
-  return {goals:goals.map(goal=>({...goal,current:goal.earned ? goal.target :
-    goal.kind==='mastery'?mastery:goal.kind==='streak'?streak:0})),
+  return {goals:goals.map(goal=>({...goal,
+    reward:goal.mystery && !goal.opened && !parent?'Mystery chest':goal.reward,
+    current:goal.earned ? goal.target :
+    goal.kind==='new'?Math.max(0,mastery-goal.baseline):goal.kind==='mastery'?mastery:goal.kind==='streak'?streak:0})),
     nudge:nudge && now-nudge.sent<nudgeLifetime?nudge:null};
 }
 function awardGoals(state,now,streak){
@@ -275,7 +291,7 @@ function changeFamily(state,input,now){
   const family=state.family ||= {goals:[]};
   const goals=family.goals;
   const {action,id}=input;
-  if(!['create','remove','confirm','give','dismiss','nudge'].includes(action))return [400,'Unknown family action.'];
+  if(!['create','remove','confirm','give','dismiss','nudge','open'].includes(action))return [400,'Unknown family action.'];
   if(action==='nudge'){
     const message=familyText(input.message);
     if(!message)return [400,'Enter a message of up to 100 characters.'];
@@ -288,17 +304,20 @@ function changeFamily(state,input,now){
     const {kind}=input;
     const target=kind==='custom'?1:input.target;
     const reward=familyText(input.reward,80);
-    const title=kind==='mastery'?'Master '+target+' cards':kind==='streak'?'Reach a '+target+'-day streak':familyText(input.title);
-    if(!['mastery','streak','custom'].includes(kind) || !Number.isInteger(target) ||
+    const baseline=masteryCount(state);
+    if(kind==='new' && target>280-baseline)return [400,'Choose a target within the remaining cards.'];
+    const title=kind==='new'?'Master '+target+' new cards':kind==='mastery'?'Master '+target+' cards':kind==='streak'?'Reach a '+target+'-day streak':familyText(input.title);
+    if(!['mastery','streak','custom','new'].includes(kind) || !Number.isInteger(target) ||
        target<1 || target>(kind==='mastery'?280:365) || !reward || !title)
       return [400,'Check the goal, target and reward.'];
     if(goals.filter(g=>!g.given).length>=5)return [409,'Finish or remove a goal first.'];
-    goals.unshift({id:randomBytes(12).toString('hex'),title,kind,target,reward});
+    goals.unshift({id:randomBytes(12).toString('hex'),title,kind,target,reward,baseline,mystery:input.mystery===true});
   }else{
     const goal=goals.find(g=>g.id===id);
     if(!goal)return [404,'Refresh to see the current goals.'];
     if(action==='confirm' && goal.kind==='custom' && !goal.earned)goal.earned=now;
-    else if(action==='give' && goal.earned && !goal.given)goal.given=now;
+    else if(action==='open' && goal.mystery && goal.earned && !goal.opened)goal.opened=now;
+    else if(action==='give' && goal.earned && !goal.given && (!goal.mystery || goal.opened))goal.given=now;
     else if(action==='remove' && !goal.earned)goals.splice(goals.indexOf(goal),1);
     else return [409,'That goal has changed. Refresh and try again.'];
   }
@@ -474,7 +493,7 @@ createServer(async (req,res) => {
       if(!input || typeof input.action!=='string')return send(400,{error:'Choose an action.'});
       if(sessions.get(token)!==session)return send(401,{error:'Sign in again.'});
       const {role,studentId}=session;
-      const studentActions=['read','dismiss','subscribe','unsubscribe'];
+      const studentActions=['read','dismiss','subscribe','unsubscribe','open'];
       if(role!==(studentActions.includes(input.action)?'student':'parent'))
         return send(403,{error:'This account cannot use that action.'});
       if(input.action==='subscribe'||input.action==='unsubscribe'){
@@ -488,12 +507,12 @@ createServer(async (req,res) => {
       if(failure)return send(failure[0],{error:failure[1]});
       saveProgress(next,studentId);
       const pushAccepted=input.action==='nudge'?await sendNudges(studentId):false;
-      return send(200,{family:familyView(studentState(studentId),Date.now()),pushAccepted});
+      return send(200,{family:familyView(studentState(studentId),Date.now(),undefined,role==='parent'),pushAccepted});
     }
     if (req.url==='/report' && req.method==='POST') {
       if (session.role!=='parent') return send(403,{error:'Parent access required.'});
       const owned=studentState(session.studentId);
-      return send(200,{family:familyView(owned,now),beds:owned.beds,records:owned.records,activity:owned.activity || [],extras:owned.extras || {},
+      return send(200,{family:familyView(owned,now,undefined,true),adventure:owned.adventure,beds:owned.beds,records:owned.records,activity:owned.activity || [],extras:owned.extras || {},
         streak:streakFor(owned.activity||[],now),dailyEmail:accounts.users[session.username]?.dailyEmail===true,
         dailyEmailTime:accounts.users[session.username]?.dailyEmailTime||'07:10'});
     }
@@ -584,13 +603,14 @@ createServer(async (req,res) => {
       const browser=session.role==='student' && studentId==='anna'?guestBrowser(input?.browserKey):'';
       const owned=studentState(studentId);
       const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,browser,false,owned);
+      updated.adventure=mergeAdventure(owned.adventure,input.adventure,now);
       if(owned.family){
         updated.family=structuredClone(owned.family);
       }
       const streak=session.role==='student'?grantStreakAwards(updated,now):streakFor(updated.activity||[],now);
       awardGoals(updated,now,streak.current);
       saveProgress(updated,studentId);
-      return send(200,{family:session.role==='student'?familyView(updated,now,streak.current):undefined,records:updated.records,beds:updated.beds,extras:updated.extras,streak,acknowledged,usageAcknowledged});
+      return send(200,{adventure:updated.adventure,family:session.role==='student'?familyView(updated,now,streak.current):undefined,records:updated.records,beds:updated.beds,extras:updated.extras,streak,acknowledged,usageAcknowledged});
     }
     send(404,{error:'Unknown endpoint.'});
   } catch (error) {

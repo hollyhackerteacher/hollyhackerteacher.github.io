@@ -77,7 +77,8 @@ struct Usage: Codable {
 
 struct Cloud: Decodable {
     var family: Family? = nil
-    struct Streak: Decodable { let current: Int }
+    var adventure: Adventure? = nil
+    struct Streak: Decodable { let current: Int; var best: Int? = nil }
     let records: [String: Record]
     let beds: [Bed?]
     let usageAcknowledged: [String]
@@ -89,6 +90,9 @@ struct Progress: Codable {
     var beds = Array<Bed?>(repeating: nil, count: 8)
     var usage: [Usage] = []
     var streak = 0
+    var bestStreak: Int?
+    var adventure: Adventure?
+    var shopState: Adventure { adventure ?? Adventure() }
 
     var seeds: Int {
         let earned = records.values.reduce(0) { $0 + $1.stage }
@@ -116,6 +120,12 @@ struct Progress: Codable {
             beds[i] = cloud.beds[i]
         }
         streak = cloud.streak.current
+        bestStreak = max(bestStreak ?? 0, cloud.streak.best ?? streak)
+        if let other = cloud.adventure {
+            var merged = shopState
+            merged.merge(other)
+            adventure = merged
+        }
         // An earlier reply must never acknowledge a later answer in the same round.
         usage.removeAll { event in
             cloud.usageAcknowledged.contains(event.id) &&
@@ -130,10 +140,12 @@ struct Upload: Encodable {
     let beds: [Bed?]
     let usage: [Usage]
     let browserKey: String?
+    let adventure: Adventure?
     let extras: [String: [Award]]
 
     init(_ progress: Progress, browserKey: String?) {
         records = progress.records
+        adventure = progress.adventure
         beds = progress.beds
         usage = Array(progress.usage.prefix(15))
         self.browserKey = browserKey
@@ -147,7 +159,8 @@ struct Family: Decodable {
     struct Goal: Decodable, Identifiable {
         let id, title, kind, reward: String
         let target, current: Int
-        let earned, given: Int?
+        let earned, given, opened: Int?
+        let mystery: Bool?
     }
     struct Nudge: Decodable, Identifiable {
         let id, message: String
@@ -170,6 +183,7 @@ struct ParentReport: Decodable {
     struct Streak: Decodable { let current, best: Int }
     let records: [String: Record]
     let beds: [Bed?]?
+    let adventure: Adventure?
     let activity: [Activity]
 
     // Older reports omit the garden. Keep the eight-plot layout in that case.
@@ -177,6 +191,8 @@ struct ParentReport: Decodable {
         var copy = Progress()
         copy.records = records
         copy.streak = streak.current
+        copy.bestStreak = streak.best
+        copy.adventure = adventure
         if let beds, beds.count == copy.beds.count { copy.beds = beds }
         return copy
     }
@@ -184,4 +200,84 @@ struct ParentReport: Decodable {
     let family: Family?
     let dailyEmail: Bool
     let dailyEmailTime: String
+}
+
+// MARK: - Solo adventures
+
+enum QuestMode: Int, CaseIterable, Identifiable {
+    case speed, memory, potion, dungeon, relaxed, daily
+    var id: Int { rawValue }
+    var title: String { ["⏳ Speed Round", "🎴 Memory Match", "⚗️ Potion Rush", "⚔️ Dungeon Run", "📖 Relaxed Study", "🔮 Daily Mystery"][id] }
+    var hint: String {
+        ["Beat your best in 45 seconds", "Find four brand and generic pairs", "Gather ingredients and brew an order",
+         "Defeat two guards and a boss", "Six cards at your own pace", "Four hits for today’s relic"][id]
+    }
+    var goal: Int { [1, 4, 3, 6, 0, 4][id] }
+    var count: Int { [10, 4, 8, 10, 6, 6][id] }
+
+    func deck(_ catalog: Catalog, day: Int) -> [Card] {
+        if self == .daily {
+            let pool = catalog.cards.filter { $0.quest == 10 + day % 6 }
+            return (0..<count).map { pool[(day + $0) % pool.count] }
+        }
+        var used = Set<String>()
+        var cards: [Card] = []
+        for card in catalog.cards.shuffled() {
+            if self == .memory {
+                let names = Set([card.brands[0].lowercased(), card.generic.lowercased()])
+                guard names.count == 2, used.isDisjoint(with: names) else { continue }
+                used.formUnion(names)
+            }
+            cards.append(card)
+            if cards.count == count { break }
+        }
+        return cards
+    }
+}
+
+struct Adventure: Codable {
+    static let shops = ["Dusty stall", "Oak counter", "Herb loft", "Lantern arcade", "Dragon workshop", "Moonlit village"]
+    static let costs = [0, 3, 10, 24, 50, 90]
+    static let petsList = ["🐣 Pip", "🐲 Sprig", "🦊 Ember", "🐉 Jade", "🦄 Nova", "🐦‍🔥 Sol"]
+    static let needs = ["Finish an adventure", "Master 10 cards", "Reach a 3-day streak", "Evolve Sprig at 50 mastered", "Master 100 cards", "Master 280 cards"]
+    static let decorations = ["🪴 Herb shelf", "🏮 Paper lantern", "🔭 Star tower"]
+    static let ingredients = ["🌙 Moonpetal", "💎 Star salt", "🍄 Glowcap"]
+    static let potions = ["Aurora ink", "Cloud lantern", "Whisper mist"]
+    static let visitors = ["🧙 The archivist", "🧚 The lamplighter", "🧜 The tide singer"]
+    static let effects = ["The lost map glows!", "A floating light guides the caravan!", "The harbor fills with music!"]
+    static let halls = ["Moss crypt", "Ember peak", "Tidal vault"]
+    static let foes = [["🐌","🕷️","🐍"],["🦇","🦂","🐲"],["🦀","🪼","🐙"]]
+    static var today: Int { milliseconds() / 86_400_000 }
+
+    var shop = 0, speed = 0, daily = 0
+    var pets = 0, recipes = 0, vaults = 0, medals = 0, decor = 0
+
+    mutating func merge(_ other: Adventure) {
+        shop = min(5, max(shop, other.shop))
+        speed = max(speed, other.speed)
+        daily = max(daily, other.daily)
+        pets |= other.pets
+        recipes |= other.recipes
+        vaults |= other.vaults
+        medals |= other.medals
+        decor |= other.decor
+    }
+
+    func materials(_ records: [String: Record]) -> Int {
+        let stars = records.values.reduce(0) { $0 + $1.stage }
+        return stars + medals.nonzeroBitCount * 2 + recipes.nonzeroBitCount * 3 + vaults.nonzeroBitCount * 4
+    }
+
+    func ready(_ index: Int, mastery: Int, streak: Int) -> Bool {
+        [medals != 0, mastery >= 10, streak >= 3, mastery >= 50 && pets & 2 != 0, mastery >= 100, mastery >= 280][index]
+    }
+
+    mutating func finish(_ mode: QuestMode, hits: Int, route: Int, day: Int) {
+        if mode == .speed { speed = max(speed, hits) }
+        guard hits >= mode.goal else { return }
+        medals |= 1 << mode.id
+        if mode == .potion { recipes |= 1 << route }
+        if mode == .dungeon { vaults |= 1 << route }
+        if mode == .daily { daily = max(day, daily) }
+    }
 }

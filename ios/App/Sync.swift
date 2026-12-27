@@ -262,9 +262,20 @@ final class Store: ObservableObject, Identifiable {
 
     func answer(_ question: Question, correct: Bool, event: Usage) {
         if correct && event.mode != "facts" { progress.advance(question.card.id) }
+        recordRound(event)
+    }
+
+    func recordRound(_ event: Usage) {
         guard !isPreview else { return }
         progress.usage.removeAll { $0.id == event.id }
         progress.usage.append(event)
+        changed()
+    }
+
+    func updateAdventure(_ edit: (inout Adventure) -> Void) {
+        var state = progress.shopState
+        edit(&state)
+        progress.adventure = state
         changed()
     }
 

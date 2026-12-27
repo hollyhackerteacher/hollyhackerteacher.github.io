@@ -1,0 +1,77 @@
+# Apothecary Quest for iPhone and iPad
+
+This SwiftUI target uses the existing app identifier and launch screen with a new Quest icon.
+It runs without Capacitor. The build reads the same packet data as the website.
+From the repository root on a Mac with Xcode and Node 22 or later:
+
+```sh
+node ios/catalog.mjs
+open ios/ApothecaryQuest.xcodeproj
+```
+
+Regenerate the ignored catalog after pulling study data changes. The app needs
+iOS 16 or later. Select the ApothecaryQuest target, select your Apple Developer
+team under Signing & Capabilities, keep automatic signing enabled and verify
+`com.fireboltservices.apothecaryquest`. Run on a connected iPhone. Keep local
+team settings, profiles and signing keys out of commits.
+
+## Check before release
+
+Use a dedicated test student. Login, progress and logout use the live service.
+There is no account creation or data reset in the app. Teacher
+portals, boss exams, companions, decorations and other advanced modes remain
+on the website. Study packet ambiguities are listed in ../annastudy/SOURCE_REVIEW.md.
+Have the course owner review the content before public distribution.
+
+1. Check sign-in failures, sign in and compare stars and plots with the website.
+2. Finish a name round, review due cards, plant a seed, and verify the changes
+   and activity on the website. Check that class practice leaves mastery alone.
+3. After login, disconnect, answer cards, quit and reopen. Reconnect and retry
+   sync. Sign out and check another test student cannot see the first save.
+4. Check small screens, landscape, VoiceOver and large text, plus iPad layout.
+5. In App Store Connect select the same bundle ID and public availability.
+   Increment the build number on subsequent uploads. Archive for Any iOS Device,
+   then use Organizer → Distribute App → App Store Connect. Test the upload in
+   TestFlight before submitting it for App Review. Supply a working reviewer
+   student and linked parent logins privately, current screenshots, privacy disclosures, support
+   and privacy URLs, and an accurate age rating. Explain the account requirement
+   and how students receive access. Review the privacy notice for native storage.
+   Never use a real student's login for review.
+
+For the standalone logic checks, run from the repository root on macOS:
+
+```sh
+swiftc ios/App/Game.swift ios/Tests/main.swift -o /tmp/quest-tests
+/tmp/quest-tests
+```
+
+## Family features and optional Apple alerts
+
+Sign in with a linked parent login to open Report, Goals and Account. A student
+login opens the game and Family. The server determines the relationship.
+The app only records reward promises. Parents handle any allowance, screen
+time or treat outside the game.
+
+In-game nudges work without Apple credentials. To add lock-screen alerts:
+
+1. Enable Push Notifications on the explicit App ID for
+   `com.fireboltservices.apothecaryquest`. Check the capability and automatic
+   signing in Xcode. Use Debug for sandbox devices and a distribution-signed
+   Release for TestFlight or the App Store. No background execution mode is
+   needed for these visible alerts.
+2. Create an APNs signing key in Apple Developer and store its .p8 file
+   securely outside the checkout and public site. Configure the Ubuntu
+   aipc-anna service with APNS_KEY_FILE pointing to a read-only credential
+   file, APNS_TEAM_ID and APNS_KEY_ID. Allow outbound HTTP/2 over port 443
+   to api.push.apple.com and api.sandbox.push.apple.com. Verify the public
+   and /_sync proxies forward POST /family. Enable this only in a reviewed
+   deployment. Keep private keys, tokens and family data out of Git and logs.
+3. On a physical phone with a test student, skip alerts and verify the game
+   and Family inbox. Open Account → Study reminders, opt in, lock the phone
+   and send a nudge from a linked test parent. Check the generic lock screen
+   text and the signed-in message. Check acknowledgement on the parent
+   screen. Repeat with alerts disabled. Apple acceptance does not guarantee
+   delivery. Use a second test family to check account isolation.
+4. Before public release update App Store privacy disclosures for family
+   content and device identifiers. Test both APNs environments and sign-out.
+   Review support procedures for deleting progress and device registrations.

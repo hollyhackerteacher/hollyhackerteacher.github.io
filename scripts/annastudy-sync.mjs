@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
-import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { connect } from 'node:http2';
+import { sign, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
@@ -249,6 +250,146 @@ function saveProgress(updated,id='anna') {
   if(id==='anna')state=updated;
 }
 
+// Family data never comes from a progress upload or a client-selected student ID.
+const nudgeLifetime=86400000;
+// Durable collectibles merge by union. A replay or an older client can never
+// spend a material twice or undo a later unlock on another device.
+function mergeAdventure(old={},incoming={},now){
+  const result={};
+  for(const [name,limit] of Object.entries({shop:5,speed:10,daily:Math.floor(now/86400000),pets:63,recipes:7,vaults:7,medals:63,decor:31})){
+    const item=incoming?.[name];
+    const value=Number.isInteger(item)&&item>=0&&item<=limit?item:0;
+    result[name]=['shop','speed','daily'].includes(name)?Math.max(old[name]||0,value):(old[name]||0)|value;
+  }
+  return result;
+}
+function masteryCount(state){
+  return Object.entries(state.records).filter(([id,r])=>Number(id)<280 && r.stage===3).length;
+}
+function familyView(state,now,streak,parent=false){
+  const {goals=[],nudge}=state.family||{};
+  if(!goals.length && !nudge)return {goals:[],nudge:null};
+  const mastery=masteryCount(state);
+  streak ??= goals.some(g=>g.kind==='streak' && !g.earned)?streakFor(state.activity||[],now).current:0;
+  return {goals:goals.map(goal=>({...goal,
+    reward:goal.mystery && !goal.opened && !parent?'Mystery chest':goal.reward,
+    current:goal.earned ? goal.target :
+    goal.kind==='new'?Math.max(0,mastery-goal.baseline):goal.kind==='mastery'?mastery:goal.kind==='streak'?streak:0})),
+    nudge:nudge && now-nudge.sent<nudgeLifetime?nudge:null};
+}
+function awardGoals(state,now,streak){
+  if(!state.family?.goals?.length)return;
+  const view=familyView(state,now,streak);
+  for(const [i,goal] of view.goals.entries()){
+    if(!goal.earned && goal.current>=goal.target)state.family.goals[i].earned=now;
+  }
+}
+function familyText(value,limit=100){
+  return typeof value==='string' && value.trim().length<=limit && !/[\x00-\x1f\x7f]/.test(value)?value.trim():'';
+}
+function changeFamily(state,input,now){
+  const family=state.family ||= {goals:[]};
+  const goals=family.goals;
+  const {action,id}=input;
+  if(!['create','remove','confirm','give','dismiss','nudge','open'].includes(action))return [400,'Unknown family action.'];
+  if(action==='nudge'){
+    const message=familyText(input.message);
+    if(!message)return [400,'Enter a message of up to 100 characters.'];
+    if(family.nudge && now-family.nudge.sent<15*60000)return [429,'Please wait 15 minutes between nudges.'];
+    family.nudge={id:randomBytes(12).toString('hex'),message,sent:now};
+  }else if(action==='dismiss'){
+    if(!family.nudge || family.nudge.id!==id)return [409,'Refresh to see the latest nudge.'];
+    family.nudge.seen=true;
+  }else if(action==='create'){
+    const {kind}=input;
+    const target=kind==='custom'?1:input.target;
+    const reward=familyText(input.reward,80);
+    const baseline=masteryCount(state);
+    if(kind==='new' && target>280-baseline)return [400,'Choose a target within the remaining cards.'];
+    const title=kind==='new'?'Master '+target+' new cards':kind==='mastery'?'Master '+target+' cards':kind==='streak'?'Reach a '+target+'-day streak':familyText(input.title);
+    if(!['mastery','streak','custom','new'].includes(kind) || !Number.isInteger(target) ||
+       target<1 || target>(kind==='mastery'?280:365) || !reward || !title)
+      return [400,'Check the goal, target and reward.'];
+    if(goals.filter(g=>!g.given).length>=5)return [409,'Finish or remove a goal first.'];
+    goals.unshift({id:randomBytes(12).toString('hex'),title,kind,target,reward,baseline,mystery:input.mystery===true});
+  }else{
+    const goal=goals.find(g=>g.id===id);
+    if(!goal)return [404,'Refresh to see the current goals.'];
+    if(action==='confirm' && goal.kind==='custom' && !goal.earned)goal.earned=now;
+    else if(action==='open' && goal.mystery && goal.earned && !goal.opened)goal.opened=now;
+    else if(action==='give' && goal.earned && !goal.given && (!goal.mystery || goal.opened))goal.given=now;
+    else if(action==='remove' && !goal.earned)goals.splice(goals.indexOf(goal),1);
+    else return [409,'That goal has changed. Refresh and try again.'];
+  }
+  const history=goals.filter(g=>g.given).sort((a,b)=>b.given-a.given).slice(0,10);
+  family.goals=goals.filter(g=>!g.given).concat(history);
+  awardGoals(state,now);
+}
+
+// Private device registry. A token may belong to only one linked student.
+const deviceFile=join(directory,'ios-devices.json');
+let devices=[];
+try{devices=JSON.parse(readFileSync(deviceFile,'utf8'));}
+catch(error){if(error.code!=='ENOENT')throw error;}
+function saveDevices(next){
+  writeFileSync(deviceFile+'.tmp',JSON.stringify(next),{mode:0o600});
+  renameSync(deviceFile+'.tmp',deviceFile);
+  devices=next;
+}
+function unregister(session){
+  if(session.installation)saveDevices(devices.filter(d=>d.installation!==session.installation || d.studentId!==session.studentId));
+}
+function registerDevice(session,input,now){
+  const {installation,deviceToken,environment}=input;
+  if(typeof installation!=='string'||!/^[a-f0-9-]{36}$/.test(installation))return false;
+  if(input.action==='subscribe' && (typeof deviceToken!=='string'|| !/^(?:[a-f0-9]{2}){16,128}$/.test(deviceToken) ||
+      !['sandbox','production'].includes(environment)))return false;
+  session.installation=installation;
+  if(input.action==='unsubscribe'){unregister(session);return true;}
+  const {studentId}=session;
+  const keep=devices.filter(d=>d.expires>now && d.installation!==installation && d.deviceToken!==deviceToken);
+  saveDevices([...keep.filter(d=>d.studentId!==studentId),...keep.filter(d=>d.studentId===studentId).slice(-4),
+    {studentId,installation,deviceToken,environment,expires:now+30*86400000}]);
+  return true;
+}
+const {APNS_KEY_FILE,APNS_TEAM_ID,APNS_KEY_ID}=process.env;
+let provider;
+function providerToken(){
+  const iat=Math.floor(Date.now()/1000);
+  if(provider && iat-provider.iat<3000)return provider.token;
+  const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
+  const content=encode({alg:'ES256',kid:APNS_KEY_ID})+'.'+encode({iss:APNS_TEAM_ID,iat});
+  const signature=sign('sha256',Buffer.from(content),{key:readFileSync(APNS_KEY_FILE),dsaEncoding:'ieee-p1363'});
+  provider={iat,token:content+'.'+signature.toString('base64url')};
+  return provider.token;
+}
+async function sendAlert(device){
+  const authorization='bearer '+providerToken();
+  const client=connect(device.environment==='sandbox'?'https://api.sandbox.push.apple.com':'https://api.push.apple.com');
+  try{
+    const status=await new Promise((resolve,reject)=>{
+      client.on('error',reject);
+      client.setTimeout(7000,()=>{reject(new Error('Push timeout'));client.destroy();});
+      const stream=client.request({':method':'POST',':path':'/3/device/'+device.deviceToken,authorization,
+        'apns-topic':'com.fireboltservices.apothecaryquest','apns-push-type':'alert','apns-priority':'10',
+        'apns-expiration':String(Math.floor(Date.now()/1000)+3600),'apns-collapse-id':'study-nudge'});
+      stream.on('error',reject);
+      stream.on('response',headers=>resolve(headers[':status']));
+      stream.on('close',()=>resolve(0));
+      stream.resume();
+      stream.end(JSON.stringify({aps:{alert:{title:'Apothecary Quest',body:'You have a study reminder.'},sound:'default'}}));
+    });
+    if(status===410)saveDevices(devices.filter(d=>d!==device));
+    return status===200;
+  }finally{client.destroy();}
+}
+async function sendNudges(studentId){
+  if(!APNS_KEY_FILE || !APNS_KEY_ID || !APNS_TEAM_ID)return false;
+  const linked=devices.filter(d=>d.studentId===studentId && d.expires>Date.now());
+  const results=await Promise.allSettled(linked.map(sendAlert));
+  return results.some(r=>r.status==='fulfilled' && r.value);
+}
+
 createServer(async (req,res) => {
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type','application/json');
@@ -337,6 +478,7 @@ createServer(async (req,res) => {
     if (!session) return send(401,{error:'Sign in to sync progress.'});
     session.lastSeen=now;
     if (req.url==='/login' && req.method==='DELETE') {
+      unregister(session);
       sessions.delete(token);
       return send(204);
     }
@@ -346,10 +488,31 @@ createServer(async (req,res) => {
       recordUse(session,now,elapsed);
       return send(204);
     }
+    if(req.url==='/family' && req.method==='POST'){
+      const input=await readJson(req);
+      if(!input || typeof input.action!=='string')return send(400,{error:'Choose an action.'});
+      if(sessions.get(token)!==session)return send(401,{error:'Sign in again.'});
+      const {role,studentId}=session;
+      const studentActions=['read','dismiss','subscribe','unsubscribe','open'];
+      if(role!==(studentActions.includes(input.action)?'student':'parent'))
+        return send(403,{error:'This account cannot use that action.'});
+      if(input.action==='subscribe'||input.action==='unsubscribe'){
+        if(!registerDevice(session,input,now))return send(400,{error:'Invalid device registration.'});
+        return send(200,{configured:Boolean(APNS_KEY_FILE && APNS_KEY_ID && APNS_TEAM_ID)});
+      }
+      const owned=studentState(studentId);
+      if(input.action==='read')return send(200,{family:familyView(owned,now)});
+      const next={...owned,family:structuredClone(owned.family)};
+      const failure=changeFamily(next,input,now);
+      if(failure)return send(failure[0],{error:failure[1]});
+      saveProgress(next,studentId);
+      const pushAccepted=input.action==='nudge'?await sendNudges(studentId):false;
+      return send(200,{family:familyView(studentState(studentId),Date.now(),undefined,role==='parent'),pushAccepted});
+    }
     if (req.url==='/report' && req.method==='POST') {
       if (session.role!=='parent') return send(403,{error:'Parent access required.'});
       const owned=studentState(session.studentId);
-      return send(200,{records:owned.records,activity:owned.activity || [],extras:owned.extras || {},
+      return send(200,{family:familyView(owned,now,undefined,true),adventure:owned.adventure,beds:owned.beds,records:owned.records,activity:owned.activity || [],extras:owned.extras || {},
         streak:streakFor(owned.activity||[],now),dailyEmail:accounts.users[session.username]?.dailyEmail===true,
         dailyEmailTime:accounts.users[session.username]?.dailyEmailTime||'07:10'});
     }
@@ -438,10 +601,16 @@ createServer(async (req,res) => {
       const input=await readJson(req);
       const studentId=session.studentId;
       const browser=session.role==='student' && studentId==='anna'?guestBrowser(input?.browserKey):'';
-      const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,browser,false,studentState(studentId));
+      const owned=studentState(studentId);
+      const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,browser,false,owned);
+      updated.adventure=mergeAdventure(owned.adventure,input.adventure,now);
+      if(owned.family){
+        updated.family=structuredClone(owned.family);
+      }
       const streak=session.role==='student'?grantStreakAwards(updated,now):streakFor(updated.activity||[],now);
+      awardGoals(updated,now,streak.current);
       saveProgress(updated,studentId);
-      return send(200,{records:updated.records,beds:updated.beds,extras:updated.extras,streak,acknowledged,usageAcknowledged});
+      return send(200,{adventure:updated.adventure,family:session.role==='student'?familyView(updated,now,streak.current):undefined,records:updated.records,beds:updated.beds,extras:updated.extras,streak,acknowledged,usageAcknowledged});
     }
     send(404,{error:'Unknown endpoint.'});
   } catch (error) {

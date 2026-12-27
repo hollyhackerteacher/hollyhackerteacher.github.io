@@ -91,6 +91,46 @@ test('teacher entries preserve every prior ID and append the verified rows',()=>
   assert.match(html,/apothecary-homestead-v1/);
 });
 
+test('APNs routes generic alerts without family details and retires invalid registrations',async()=>{
+  const source=readFileSync(new URL('../scripts/annastudy-sync.mjs',import.meta.url),'utf8');
+  const code=source.slice(source.indexOf('const {APNS_KEY_FILE'),source.indexOf('createServer(async'));
+  assert.ok(code.includes('async function sendNudges'));
+  const {EventEmitter}=await import('node:events');
+  const {generateKeyPairSync,sign}=await import('node:crypto');
+  const {privateKey}=generateKeyPairSync('ec',{namedCurve:'P-256'});
+  const now=Date.now();
+  const devices=['sandbox','production'].map((environment,i)=>({
+    studentId:'first',deviceToken:String(i).repeat(64),environment,expires:now+10000
+  }));
+  const saved=[...devices,{...devices[0],studentId:'second'},{...devices[1],expires:now-1}];
+  const requests=[];
+  const send=vm.runInNewContext(code+';sendNudges',{
+    process:{env:{APNS_TEAM_ID:'team',APNS_KEY_ID:'key',APNS_KEY_FILE:'test'}},
+    devices:saved,Buffer,sign,readFileSync:()=>privateKey,
+    saveDevices:next=>saved.splice(0,saved.length,...next),
+    connect:host=>Object.assign(new EventEmitter(),{setTimeout(){},destroy(){},
+      request(headers){
+        const stream=new EventEmitter();
+        stream.resume=()=>{};
+        stream.end=body=>{
+          requests.push({host,headers,body:JSON.parse(body)});
+          stream.emit('response',{':status':host.includes('sandbox')?410:200});
+        };
+        return stream;
+      }
+    })
+  });
+  assert.equal(await send('first'),true);
+  assert.deepEqual(requests.map(r=>r.host),['https://api.sandbox.push.apple.com','https://api.push.apple.com']);
+  assert.equal(saved.includes(devices[0]),false);
+  for(const {headers,body} of requests){
+    assert.equal(headers['apns-topic'],'com.fireboltservices.apothecaryquest');
+    assert.equal(headers['apns-push-type'],'alert');
+    assert.match(headers.authorization,/^bearer \S+$/);
+    assert.deepEqual(body,{aps:{alert:{title:'Apothecary Quest',body:'You have a study reminder.'},sound:'default'}});
+  }
+});
+
 async function freePort(){
   const server=createServer();
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -169,7 +209,7 @@ test('class requests issue separate logins and isolate student and parent data',
   const mailFile=join(directory,'sent-mail.jsonl');
   writeFileSync(join(directory,'progress.json'),JSON.stringify({records:{0:{stage:3,due:Date.now()}},beds:Array(8).fill(null)}));
   const child=spawn(process.execPath,[fileURLToPath(new URL('../scripts/annastudy-sync.mjs',import.meta.url))],{
-    cwd:fileURLToPath(root),env:{...process.env,NODE_ENV:'test',ANNASTUDY_PASSWORD:'anna-pass',
+    cwd:fileURLToPath(root),env:{...process.env,NODE_ENV:'test',APNS_KEY_FILE:'',ANNASTUDY_PASSWORD:'anna-pass',
       ANNASTUDY_PARENT_PASSWORD:'anna-parent',ANNASTUDY_JOIN_CODE:'catalyst',
       ANNASTUDY_TEST_MAIL_FILE:mailFile,ANNASTUDY_DATA:directory,PORT:String(port)},stdio:'ignore'
   });
@@ -211,6 +251,66 @@ test('class requests issue separate logins and isolate student and parent data',
     assert.equal(studentA.data.accountId,parentA.data.accountId);
     assert.equal(studentB.data.accountId,parentB.data.accountId);
     assert.notEqual(studentA.data.accountId,studentB.data.accountId);
+    const family=(login,action,input={})=>request('/family',{action,...input},login.data.token);
+    const goal={kind:'mastery',target:1,reward:'30 minutes of screen time',studentId:studentB.data.accountId};
+    assert.equal((await family(studentA,'create',goal)).status,403);
+    assert.equal((await family(parentA,'create',{...goal,target:281})).status,400);
+    const created=await family(parentA,'create',goal);
+    assert.equal(created.status,200);
+    const id=created.data.family.goals[0].id;
+    assert.equal((await family(parentA,'give',{id})).status,409);
+    assert.equal((await family(parentB,'remove',{id})).status,404);
+    assert.equal((await family(studentB,'read')).data.family.goals.length,0);
+    const sync=await request('/progress',{records:{279:{stage:3,due:Date.now()}},beds:[{type:0,planted:Date.now()}],family:{goals:[]}},studentA.data.token);
+    assert.ok(sync.data.family.goals[0].earned);
+    const preview=(await request('/report',{studentId:studentB.data.accountId},parentA.data.token)).data;
+    assert.equal(preview.beds[0].type,0);
+    assert.equal(preview.records[279].stage,3);
+    assert.equal(preview.token,undefined);
+    const separate=(await request('/report',{studentId:studentA.data.accountId},parentB.data.token)).data;
+    assert.equal(separate.beds[0],null);
+    assert.equal(separate.records[279],undefined);
+    assert.equal((await family(studentA,'give',{id})).status,403);
+    assert.ok((await family(parentA,'give',{id})).data.family.goals[0].given);
+    assert.equal((await family(parentA,'give',{id})).status,409);
+    const custom=(await family(parentA,'create',{kind:'custom',title:'Read together',reward:'Candy'})).data.family.goals[0];
+    assert.ok((await family(parentA,'confirm',{id:custom.id})).data.family.goals[0].earned);
+    const streak=(await family(parentA,'create',{kind:'streak',target:3,reward:'$5'})).data.family.goals[0];
+    assert.equal((await family(parentA,'confirm',{id:streak.id})).status,409);
+    assert.equal((await family(parentA,'remove',{id:streak.id})).status,200);
+    const chest=await family(parentA,'create',{kind:'new',target:1,reward:'Movie night',mystery:true});
+    const box=chest.data.family.goals[0];
+    assert.equal(box.reward,'Movie night');
+    assert.equal(box.current,0);
+    assert.equal((await family(studentA,'open',{id:box.id})).status,409);
+    assert.equal((await family(studentB,'open',{id:box.id})).status,404);
+    assert.equal((await family(parentA,'open',{id:box.id})).status,403);
+    const play=async(adventure,records={})=>(await request('/progress',{records,beds:[],adventure},studentA.data.token)).data;
+    const unlocked=await play({shop:2,medals:1,recipes:2,pets:1,speed:7},{2:{stage:3,due:Date.now()}});
+    assert.ok(unlocked.family.goals[0].earned);
+    assert.ok(!JSON.stringify(unlocked).includes('Movie night'));
+    assert.ok(!JSON.stringify((await family(studentA,'read')).data).includes('Movie night'));
+    const merged=await play({shop:1,recipes:1,medals:2,pets:99,speed:3,vaults:4});
+    assert.deepEqual(merged.adventure,{shop:2,speed:7,daily:0,pets:1,recipes:3,vaults:4,medals:3,decor:0});
+    assert.deepEqual((await play()).adventure,merged.adventure);
+    assert.equal((await family(parentA,'give',{id:box.id})).status,409);
+    assert.equal((await family(studentA,'open',{id:box.id})).data.family.goals[0].reward,'Movie night');
+    assert.equal((await family(studentA,'open',{id:box.id})).status,409);
+    assert.equal((await family(parentA,'give',{id:box.id})).status,200);
+    const device={installation:'a'.repeat(36),deviceToken:'12'.repeat(32),environment:'sandbox'};
+    assert.equal((await family(parentA,'subscribe',device)).status,403);
+    assert.equal((await family(studentA,'subscribe',{...device,environment:'bogus'})).status,400);
+    assert.equal((await family(studentA,'subscribe',device)).status,200);
+    const sent=await family(parentA,'nudge',{message:'Ready?',studentId:studentB.data.accountId});
+    assert.equal(sent.data.pushAccepted,false);
+    assert.equal((await family(parentA,'nudge',{message:'Again'})).status,429);
+    assert.equal((await family(studentB,'read')).data.family.nudge,null);
+    const inbox=(await family(studentA,'read')).data.family;
+    assert.equal(inbox.nudge.message,'Ready?');
+    assert.equal((await family(studentA,'dismiss',{id:'wrong'})).status,409);
+    assert.ok((await family(studentA,'dismiss',{id:inbox.nudge.id})).data.family.nudge.seen);
+    assert.equal((await family(studentA,'unsubscribe',device)).status,200);
+    assert.deepEqual(JSON.parse(readFileSync(join(directory,'ios-devices.json'),'utf8')),[]);
     const progress=await request('/progress',{studentId:studentB.data.accountId,records:{36:{stage:2,due:Date.now()}},beds:Array(8).fill(null)},studentA.data.token);
     assert.equal(progress.status,200);
     const studentBProgress=await request('/progress',{records:{},beds:Array(8).fill(null)},studentB.data.token);
@@ -258,6 +358,8 @@ test('class requests issue separate logins and isolate student and parent data',
     assert.match(loginFrom(teacherMail).password,/^[a-z]{12}$/);
     const teacher=await request('/login',loginFrom(teacherMail));
     assert.equal(teacher.data.role,'teacher');
+    assert.equal((await family(teacher,'read')).status,403);
+    assert.equal((await family(teacher,'nudge',{message:'Hi'})).status,403);
     const listed=await request('/teacher-students',{},teacher.data.token);
     assert.deepEqual(listed.data.students.map(row=>row.studentId),[studentA.data.accountId]);
     assert.equal(listed.data.students[0].firstName,'Mira');

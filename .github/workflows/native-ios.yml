@@ -1,0 +1,32 @@
+name: Native Apothecary Quest
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'mobile/ios/App/App/Assets.xcassets/**'
+      - 'annastudy/index.html'
+      - 'annastudy/teacher-data.js'
+      - '.github/workflows/native-ios.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gameplay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: node ios/catalog.mjs
+      - run: swiftc -frontend -parse ios/App/*.swift
+      - run: swiftc ios/App/Game.swift ios/Tests/main.swift -o "$RUNNER_TEMP/game-tests" && "$RUNNER_TEMP/game-tests"
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: node ios/catalog.mjs
+      - run: xcodebuild -project ios/ApothecaryQuest.xcodeproj -scheme ApothecaryQuest -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build

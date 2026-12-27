@@ -5,3 +5,4 @@ _site/
 .env.*
 assets/inventory.json
 tests/preview/
+*.p8

@@ -1,0 +1,22 @@
+.solo-entry,.shop-art{position:relative;display:flex;align-items:end;justify-content:space-between;gap:1rem;width:100%;border-radius:20px;overflow:hidden;background:linear-gradient(90deg,#071f22ee,transparent 92%),url(./apothecary.png) center 54%/cover;color:#fff8df;text-align:left;padding:1.25rem;text-shadow:0 2px 4px #001b18}
+.solo-entry{min-height:130px;margin-bottom:1rem;border:2px solid #bd904d}
+.solo-entry b,.shop-art h2{font: bold clamp(1.35rem,4vw,2rem) Georgia,serif;color:#ffe399}
+.solo-entry span:last-child{background:#133f3a;border:1px solid #ebce83;border-radius:18px;padding:.5rem .8rem;white-space:nowrap}
+.solo .panel{max-width:860px;margin:1rem auto}
+.shop-art{min-height:clamp(185px,32vw,340px);background-image:linear-gradient(0deg,#061b1df5,transparent 72%),url(./apothecary.png)}
+.shop-0{filter:sepia(.5) saturate(.6)}
+.shop-art .shelf{font-size:1.6rem}
+.solo h3{margin:1.4rem 0 .7rem}
+.ad-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.7rem}
+.ad-grid button{min-height:76px;text-align:left;overflow-wrap:anywhere;line-height:1.5}
+.ad-grid button b{font-size:1.12rem}
+.ad-grid button.correct{background:#165b42;color:white;opacity:1}
+.foe,.magical{text-align:center;font-size:clamp(2rem,6vw,4rem);padding:1rem;background:radial-gradient(ellipse,#394660,#102636);border-radius:18px;color:#ffda81}
+.chest-reveal{font-weight:bold;color:#72430a;background:#fff0bc;padding:.8rem;border-radius:12px}
+@media(max-width:550px){.ad-grid{grid-template-columns:1fr 1fr}.ad-grid button{padding:.65rem}.solo-entry{align-items:start;flex-direction:column}}
+@media(prefers-reduced-motion:no-preference){
+ .magical,.chest-reveal{animation:reveal .55s ease-out}
+ .foe.cast{animation:spell .55s ease-in-out}
+ @keyframes reveal{from{opacity:0;transform:translateY(18px) scale(.7)}70%{transform:scale(1.04)}}
+ @keyframes spell{40%{transform:translateX(-6px);box-shadow:inset 0 0 60px #ffefa1;filter:brightness(2)}70%{transform:translateX(6px)}}
+}

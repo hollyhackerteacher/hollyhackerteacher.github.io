@@ -38,7 +38,12 @@ jobs:
       - name: Verify Quest sync endpoints
         run: |
           grep -Fq '<meta name="annastudy-sync-api" content="/_sync">' annastudy/index.html
-          grep -Fq '<meta name="annastudy-sync-api" content="https://annastudy-api.fireboltservices.com">' _site/annastudy/index.html
+          grep -Fq '<meta name="annastudy-sync-api" content="https://annastudy-api.fireboltservices.com">' _site/ApothecaryQuest/index.html
+          grep -Fq 'location.replace("/ApothecaryQuest/" + location.search + location.hash)' _site/annastudy/index.html
+          for page in guide.html privacy.html; do
+            test -s "_site/ApothecaryQuest/$page"
+            grep -Fq "href=\"/ApothecaryQuest/$page\"" "_site/annastudy/$page"
+          done
       - name: Read remaining stock from Stripe
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: npm run sync-inventory

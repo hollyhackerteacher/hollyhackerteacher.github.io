@@ -34,7 +34,7 @@ sync = sync[:start] + '''    init() {
         let goals = [
             Family.Goal(id: "a", title: "Master 50 cards", kind: "mastery", reward: "Pick our movie night", target: 50, current: 42, earned: nil, given: nil, opened: nil, mystery: false),
             Family.Goal(id: "b", title: "Reach a 10-day streak", kind: "streak", reward: "Picnic", target: 10, current: 7, earned: nil, given: nil, opened: nil, mystery: true),
-            Family.Goal(id: "c", title: "Complete 20 rounds", kind: "rounds", reward: "Choose the next board game", target: 20, current: 20, earned: 1, given: nil, opened: nil, mystery: false)
+            Family.Goal(id: "c", title: "Complete 20 rounds", kind: "custom", reward: "Choose the next board game", target: 1, current: 0, earned: 1, given: nil, opened: nil, mystery: false)
         ]
         family = Family(goals: goals, nudge: sceneName == "family" ? Family.Nudge(id: "n", message: "Seven days in a row! Keep it up.", sent: milliseconds(), seen: false) : nil)
         let round = ParentReport.Activity(mode: "names", finished: milliseconds(), areas: [], completed: true, answers: 10, seconds: 120, missed: [])

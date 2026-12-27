@@ -493,7 +493,7 @@ createServer(async (req,res) => {
     if (req.url==='/report' && req.method==='POST') {
       if (session.role!=='parent') return send(403,{error:'Parent access required.'});
       const owned=studentState(session.studentId);
-      return send(200,{family:familyView(owned,now),records:owned.records,activity:owned.activity || [],extras:owned.extras || {},
+      return send(200,{family:familyView(owned,now),beds:owned.beds,records:owned.records,activity:owned.activity || [],extras:owned.extras || {},
         streak:streakFor(owned.activity||[],now),dailyEmail:accounts.users[session.username]?.dailyEmail===true,
         dailyEmailTime:accounts.users[session.username]?.dailyEmailTime||'07:10'});
     }

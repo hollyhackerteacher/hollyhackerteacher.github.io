@@ -261,8 +261,15 @@ test('class requests issue separate logins and isolate student and parent data',
     assert.equal((await family(parentA,'give',{id})).status,409);
     assert.equal((await family(parentB,'remove',{id})).status,404);
     assert.equal((await family(studentB,'read')).data.family.goals.length,0);
-    const sync=await request('/progress',{records:{279:{stage:3,due:Date.now()}},beds:[],family:{goals:[]}},studentA.data.token);
+    const sync=await request('/progress',{records:{279:{stage:3,due:Date.now()}},beds:[{type:0,planted:Date.now()}],family:{goals:[]}},studentA.data.token);
     assert.ok(sync.data.family.goals[0].earned);
+    const preview=(await request('/report',{studentId:studentB.data.accountId},parentA.data.token)).data;
+    assert.equal(preview.beds[0].type,0);
+    assert.equal(preview.records[279].stage,3);
+    assert.equal(preview.token,undefined);
+    const separate=(await request('/report',{studentId:studentA.data.accountId},parentB.data.token)).data;
+    assert.equal(separate.beds[0],null);
+    assert.equal(separate.records[279],undefined);
     assert.equal((await family(studentA,'give',{id})).status,403);
     assert.ok((await family(parentA,'give',{id})).data.family.goals[0].given);
     assert.equal((await family(parentA,'give',{id})).status,409);

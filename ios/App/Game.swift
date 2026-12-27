@@ -169,7 +169,17 @@ struct ParentReport: Decodable {
     }
     struct Streak: Decodable { let current, best: Int }
     let records: [String: Record]
+    let beds: [Bed?]?
     let activity: [Activity]
+
+    // Older reports omit the garden. Keep the eight-plot layout in that case.
+    var previewProgress: Progress {
+        var copy = Progress()
+        copy.records = records
+        copy.streak = streak.current
+        if let beds, beds.count == copy.beds.count { copy.beds = beds }
+        return copy
+    }
     let streak: Streak
     let family: Family?
     let dailyEmail: Bool

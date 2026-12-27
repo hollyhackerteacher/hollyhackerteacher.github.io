@@ -224,7 +224,32 @@ struct AlertPreferences: View {
     }
 }
 
+private struct ChildPreview: View {
+    let catalog: Catalog
+    @ObservedObject var preview: Store
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("Child preview").bold()
+                    Text("Practice here won’t be saved.").font(.caption)
+                }
+                Spacer()
+                Button("Exit preview") { dismiss() }.buttonStyle(.borderedProminent)
+            }.padding().background(.thinMaterial)
+            TabView {
+                World(catalog: catalog).tabItem { Label("Quests", systemImage: "map.fill") }
+                FamilyBoard().tabItem { Label("Family", systemImage: "gift.fill") }
+                Garden().tabItem { Label("Garden", systemImage: "leaf.fill") }
+            }.environmentObject(preview)
+        }
+    }
+}
+
 struct ParentDashboard: View {
+    @State private var preview: Store?
     let catalog: Catalog
     @EnvironmentObject var store: Store
     var body: some View {
@@ -232,6 +257,15 @@ struct ParentDashboard: View {
             List {
                 SyncStatus()
                 if let report = store.report {
+                    Button {
+                        preview = Store(preview: report, family: store.family)
+                    } label: {
+                        Label("View as my child", systemImage: "eye")
+                    }
+                    .disabled(store.busy || store.updating)
+                    .fullScreenCover(item: $preview) { snapshot in
+                        ChildPreview(catalog: catalog, preview: snapshot)
+                    }
                     let mastered = report.records.values.filter { $0.stage == 3 }.count
                     let recent = report.activity.filter { $0.finished > milliseconds() - 30 * 86400000 }
                     Banner(title: "Study report", subtitle: "\(mastered) of \(catalog.cards.count) mastered · \(report.streak.current) day streak")
@@ -318,7 +352,7 @@ struct FamilyBoard: View {
                     }
                 } else {
                     StudentNudge()
-                    NavigationLink("Optional study reminders") { AlertPreferences() }
+                    if !store.isPreview { NavigationLink("Optional study reminders") { AlertPreferences() } }
                 }
                 if !store.notice.isEmpty { Text(store.notice) }
                 Section("Family goals") {
@@ -370,8 +404,10 @@ struct StudentNudge: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label("From home", systemImage: "envelope.fill").bold()
                 Text(nudge.message)
-                Button("Got it") { Task { _ = await store.familyAction("dismiss", fields: ["id": nudge.id]) } }
-                    .buttonStyle(.bordered)
+                if !store.isPreview {
+                    Button("Got it") { Task { _ = await store.familyAction("dismiss", fields: ["id": nudge.id]) } }
+                        .buttonStyle(.bordered)
+                }
             }
         }
     }

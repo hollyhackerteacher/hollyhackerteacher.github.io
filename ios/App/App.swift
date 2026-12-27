@@ -141,8 +141,10 @@ struct SyncStatus: View {
     @EnvironmentObject var store: Store
     var body: some View {
         if store.diskError { Text("Device save failed. Check storage and retry sync.").foregroundColor(.red) }
-        Button { Task { await store.sync() } } label: {
-            Label(store.status, systemImage: "arrow.triangle.2.circlepath")
-        }.disabled(store.busy)
+        if !store.isPreview {
+            Button { Task { await store.sync() } } label: {
+                Label(store.status, systemImage: "arrow.triangle.2.circlepath")
+            }.disabled(store.busy)
+        }
     }
 }

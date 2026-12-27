@@ -69,7 +69,7 @@ private func request(_ path: String, body: Data?, session: Session? = nil) async
 }
 
 @MainActor
-final class Store: ObservableObject {
+final class Store: ObservableObject, Identifiable {
     @Published private var session: Session?
     @Published private(set) var progress = Progress()
     @Published private(set) var status = ""
@@ -188,6 +188,15 @@ final class Store: ObservableObject {
         } catch { pushStatus = "Check your connection and retry removing this device from the server." }
     }
 
+    private(set) var isPreview = false
+
+    // No Keychain lookup, student session, file access or upload queue.
+    init(preview report: ParentReport, family: Family?) {
+        isPreview = true
+        progress = report.previewProgress
+        self.family = family
+    }
+
     init() {
         if let saved = Session.load() {
             do { try activate(saved) }
@@ -253,6 +262,7 @@ final class Store: ObservableObject {
 
     func answer(_ question: Question, correct: Bool, event: Usage) {
         if correct && event.mode != "facts" { progress.advance(question.card.id) }
+        guard !isPreview else { return }
         progress.usage.removeAll { $0.id == event.id }
         progress.usage.append(event)
         changed()
@@ -265,6 +275,7 @@ final class Store: ObservableObject {
     }
 
     private func changed() {
+        guard !isPreview else { return }
         dirty = true
         save()
         Task { await sync() }

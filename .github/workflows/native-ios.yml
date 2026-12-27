@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'ios/**'
+      - 'mobile/ios/App/App/Assets.xcassets/**'
       - 'annastudy/index.html'
       - 'annastudy/teacher-data.js'
       - '.github/workflows/native-ios.yml'
@@ -18,6 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - run: node ios/catalog.mjs
+      - run: swiftc -frontend -parse ios/App/*.swift
       - run: swiftc ios/App/Game.swift ios/Tests/main.swift -o "$RUNNER_TEMP/game-tests" && "$RUNNER_TEMP/game-tests"
   ios:
     runs-on: macos-15

@@ -12,6 +12,7 @@ struct World: View {
                 let due = catalog.cards.filter { (progress.records[String($0.id)]?.due ?? Int.max) <= milliseconds() }
                 Banner(title: "Apothecary Quest", subtitle: "\(mastered) of \(catalog.cards.count) mastered · \(progress.streak) day streak")
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                StudentNudge()
                 Section("Today") {
                     SyncStatus()
                     NavigationLink {
@@ -187,6 +188,237 @@ struct Garden: View {
                     SyncStatus()
                 }.padding().frame(maxWidth: 620)
             }
+        }
+    }
+}
+
+struct AlertPreferences: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        List {
+            Section("What changes if I allow alerts?") {
+                Label("Your linked parent can send a study reminder even when the game is closed or your phone is locked.", systemImage: "bell")
+                Text("iOS may show a banner and play a sound. The alert says “You have a study reminder.” Open the game to read the message. Goals, scores and rewards stay off the lock screen.")
+                Text("The game sends Apple’s device token and an installation ID to the Quest server to route alerts. Registration expires after 30 days without renewal. Signing out turns alerts off. After a session expires, sign back in and enable them again.")
+                Text("This does not give anyone access to your screen, location or other apps. The game does not need Background App Refresh.")
+            }
+            Section("Your choice") {
+                Text("Skip this and keep every study feature, including goals and in-game nudges. You can change your mind under Account → Study reminders.")
+                if store.optedIn {
+                    Button("Turn off reminders") { Task { await store.disableAlerts() } }
+                    Button("Retry registration") { store.refreshAlerts() }
+                } else {
+                    Button("Allow study reminders") { Task { await store.enableAlerts() } }
+                    Button("Not now") { dismiss() }
+                }
+                if store.canRetryRemoval {
+                    Button("Retry removing this device") { Task { await store.disableAlerts() } }
+                }
+                if !store.pushStatus.isEmpty { Text(store.pushStatus) }
+                Button("Open iOS Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+            }
+        }.navigationTitle("Study reminders")
+    }
+}
+
+struct ParentDashboard: View {
+    let catalog: Catalog
+    @EnvironmentObject var store: Store
+    var body: some View {
+        NavigationStack {
+            List {
+                SyncStatus()
+                if let report = store.report {
+                    let mastered = report.records.values.filter { $0.stage == 3 }.count
+                    let recent = report.activity.filter { $0.finished > milliseconds() - 30 * 86400000 }
+                    Banner(title: "Study report", subtitle: "\(mastered) of \(catalog.cards.count) mastered · \(report.streak.current) day streak")
+                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    Section("Last 30 days") {
+                        LabeledContent("Finished rounds", value: String(recent.filter { $0.completed != false }.count))
+                        LabeledContent("Answers", value: String(recent.reduce(0) { $0 + ($1.answers ?? 0) }))
+                        LabeledContent("Active minutes", value: String(recent.reduce(0) { $0 + ($1.seconds ?? 0) } / 60))
+                        LabeledContent("Best streak ever", value: "\(report.streak.best) days")
+                    }
+                    Section("Recent misses") {
+                        let misses = recent.reversed().flatMap { $0.missed ?? [] }
+                        if misses.isEmpty { Text("No missed cards recorded.") }
+                        ForEach(0..<min(5, misses.count), id: \.self) { i in
+                            VStack(alignment: .leading) {
+                                Text(misses[i].prompt)
+                                Text(misses[i].correct).bold()
+                            }
+                        }
+                    }
+                    Section("Mastery by destination") {
+                        ForEach(catalog.regions) { region in
+                            let group = catalog.cards.filter { $0.quest == region.id }
+                            let count = group.filter { report.records[String($0.id)]?.stage == 3 }.count
+                            if !group.isEmpty { LabeledContent(region.name, value: "\(count) / \(group.count)") }
+                        }
+                    }
+                    Section("Daily email") {
+                        EmailPreference(report: report).id(report.dailyEmailTime + String(report.dailyEmail))
+                    }
+                }
+            }.navigationTitle("Parent dashboard").refreshable { await store.sync() }
+        }
+    }
+}
+
+struct EmailPreference: View {
+    @EnvironmentObject var store: Store
+    @State private var enabled: Bool
+    @State private var time: Date
+    private static var formatter: DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }
+
+    init(report: ParentReport) {
+        _enabled = State(initialValue: report.dailyEmail)
+        _time = State(initialValue: Self.formatter.date(from: report.dailyEmailTime) ?? Date())
+    }
+
+    var body: some View {
+        Toggle("Send a daily report", isOn: $enabled)
+        DatePicker("Mountain time", selection: $time, displayedComponents: .hourAndMinute)
+        Text("Before noon, reports cover yesterday. From noon onward they cover today so far.").font(.caption)
+        Button("Save email settings") {
+            Task { _ = await store.familyAction("email", fields: ["enabled": enabled, "time": Self.formatter.string(from: time)]) }
+        }.disabled(store.updating || store.busy)
+        if !store.notice.isEmpty { Text(store.notice) }
+    }
+}
+
+struct FamilyBoard: View {
+    @EnvironmentObject var store: Store
+    @State private var message = "Ready for a quick study round? You’ve got this!"
+    @State private var adding = false
+    @State private var pending: Family.Goal?
+    @State private var action = ""
+    @State private var label = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if store.isParent {
+                    Section("Encouragement") {
+                        TextField("Your message", text: $message, axis: .vertical)
+                        Button("Send nudge") { Task { _ = await store.familyAction("nudge", fields: ["message": message]) } }
+                            .disabled(message.isEmpty || message.utf16.count > 100 || store.busy || store.updating)
+                        Text("One every 15 minutes. The latest message stays in the game for 24 hours. Phone alerts are optional.").font(.caption)
+                        if let last = store.family?.nudge {
+                            Text(last.seen == true ? "Last nudge acknowledged" : "Waiting for acknowledgement")
+                        }
+                    }
+                } else {
+                    StudentNudge()
+                    NavigationLink("Optional study reminders") { AlertPreferences() }
+                }
+                if !store.notice.isEmpty { Text(store.notice) }
+                Section("Family goals") {
+                    if store.isParent { Button("Add a goal and reward") { adding = true } }
+                    if let family = store.family {
+                        if family.goals.isEmpty { Text("No goals yet.") }
+                        ForEach(family.goals) { goal in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(goal.title).font(.headline)
+                                Label(goal.reward, systemImage: "gift")
+                                if goal.given != nil { Text("Reward given") }
+                                else if goal.earned != nil {
+                                    Text("Reward earned").bold()
+                                    if store.isParent { control("Reward given", "give", goal) }
+                                } else {
+                                    if goal.kind == "custom" {
+                                        if store.isParent { control("Confirm completion", "confirm", goal) }
+                                        else { Text("Your parent confirms this goal.") }
+                                    } else {
+                                        ProgressView("\(goal.current) of \(goal.target)", value: Double(goal.current), total: Double(goal.target))
+                                    }
+                                    if store.isParent { control("Remove goal", "remove", goal) }
+                                }
+                            }.padding(.vertical, 6)
+                        }
+                    } else { Text("Waiting for family data. Pull down to refresh.") }
+                }
+            }
+            .navigationTitle(store.isParent ? "Goals & rewards" : "From home")
+            .refreshable { await store.sync() }
+            .sheet(isPresented: $adding) { NewGoal() }
+            .confirmationDialog(label, isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                                titleVisibility: .visible, presenting: pending) { goal in
+                Button(label) { Task { _ = await store.familyAction(action, fields: ["id": goal.id]) } }
+            } message: { goal in Text(goal.title + " · " + goal.reward) }
+        }
+    }
+
+    private func control(_ title: String, _ command: String, _ goal: Family.Goal) -> some View {
+        Button(title) { label = title; action = command; pending = goal }
+            .buttonStyle(.bordered).disabled(store.busy || store.updating)
+    }
+}
+
+struct StudentNudge: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        if let nudge = store.family?.nudge, nudge.seen != true {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("From home", systemImage: "envelope.fill").bold()
+                Text(nudge.message)
+                Button("Got it") { Task { _ = await store.familyAction("dismiss", fields: ["id": nudge.id]) } }
+                    .buttonStyle(.bordered)
+            }
+        }
+    }
+}
+
+struct NewGoal: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    @State private var kind = "mastery"
+    @State private var title = ""
+    @State private var target = 10
+    @State private var reward = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("What counts?") {
+                    Picker("Goal", selection: $kind) {
+                        Text("Total cards mastered").tag("mastery")
+                        Text("Study streak").tag("streak")
+                        Text("Custom goal").tag("custom")
+                    }
+                    .onChange(of: kind) { _ in target = min(target, 280) }
+                    if kind == "custom" { TextField("Explain five cards to me", text: $title) }
+                    else {
+                        Stepper("\(target) \(kind == "mastery" ? "cards" : "days")", value: $target, in: 1...(kind == "mastery" ? 280 : 365))
+                        Text("Existing mastery and the current streak count.").font(.caption)
+                    }
+                }
+                Section("Reward") {
+                    TextField("Agree on a reward", text: $reward)
+                    Menu("Ideas") {
+                        ForEach(["30 minutes of screen time", "Favorite candy", "$5 allowance"], id: \.self) { idea in
+                            Button(idea) { reward = idea }
+                        }
+                    }
+                    Text("You confirm custom goals and give rewards yourself. The game cannot change Screen Time or transfer money.").font(.caption)
+                }
+                Button("Add goal") {
+                    Task {
+                        if await store.familyAction("create", fields: ["kind":kind, "title":title, "target":target, "reward":reward]) { dismiss() }
+                    }
+                }.disabled(store.updating || store.busy || reward.isEmpty || reward.utf16.count > 80 ||
+                           (kind == "custom" && (title.isEmpty || title.utf16.count > 100)))
+                if !store.notice.isEmpty { Text(store.notice) }
+            }.navigationTitle("New family goal")
+                .toolbar { Button("Cancel") { dismiss() } }
         }
     }
 }

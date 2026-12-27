@@ -76,6 +76,7 @@ struct Usage: Codable {
 }
 
 struct Cloud: Decodable {
+    var family: Family? = nil
     struct Streak: Decodable { let current: Int }
     let records: [String: Record]
     let beds: [Bed?]
@@ -140,4 +141,37 @@ struct Upload: Encodable {
             (1...record.stage).map { Award(id: "mastery-\(id)-\($0)", coins: $0 == 3 ? 5 : 2) }
         }]
     }
+}
+
+struct Family: Decodable {
+    struct Goal: Decodable, Identifiable {
+        let id, title, kind, reward: String
+        let target, current: Int
+        let earned, given: Int?
+    }
+    struct Nudge: Decodable, Identifiable {
+        let id, message: String
+        let sent: Int
+        let seen: Bool?
+    }
+    let goals: [Goal]
+    let nudge: Nudge?
+}
+
+struct ParentReport: Decodable {
+    struct Activity: Decodable {
+        let mode: String
+        let finished: Int
+        let areas: [[Int]]
+        let completed: Bool?
+        let answers, seconds: Int?
+        let missed: [Miss]?
+    }
+    struct Streak: Decodable { let current, best: Int }
+    let records: [String: Record]
+    let activity: [Activity]
+    let streak: Streak
+    let family: Family?
+    let dailyEmail: Bool
+    let dailyEmailTime: String
 }

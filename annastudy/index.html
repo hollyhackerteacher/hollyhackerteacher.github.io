@@ -42,11 +42,18 @@ textarea{display:block;width:min(100%,42rem);font:inherit;color:var(--ink);backg
 .harbor-map{padding:0;overflow:hidden;background:#f6f0d8;border:2px solid #597464}.harbor-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;padding:1rem 1.2rem;background:#193c3e;color:#fff4d8}.harbor-heading h2{margin:0;font-size:clamp(1.35rem,4vw,2rem)}.harbor-heading p{margin:.2rem 0 0;color:#e4ddbf}.harbor-heading>span{white-space:nowrap;background:#335b58;padding:.35rem .65rem;border-radius:.5rem}.harbor-scene{background:linear-gradient(#b7d4d0 0 22%,#95b481 22% 68%,#648363 68% 100%)}.harbor-houses{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;padding:1.5rem .7rem 1.1rem}.harbor-house{display:flex;flex-direction:column;align-items:center;gap:.25rem;min-width:0;border:0;background:transparent;color:#142d2d;text-align:center;padding:.3rem}.harbor-house:hover,.harbor-house:focus-visible{background:#e9e3c4aa}.house-art{display:flex;flex-direction:column;align-items:center;height:126px;justify-content:flex-end}.house-roof{display:block;width:126px;height:43px;background:var(--roof-color);clip-path:polygon(50% 0,100% 100%,0 100%);filter:drop-shadow(0 2px 0 #3b3837)}.house-wall{position:relative;display:block;width:112px;height:75px;background:#e7cda1;border:4px solid #705c4a;box-shadow:inset 0 -10px #cba979,4px 5px 0 #24443f66}.house-window{position:absolute;top:15px;width:21px;height:24px;background:#d5e7db;border:4px solid #654f48}.house-window:first-child{left:10px}.house-window:nth-child(2){right:10px}.house-door{position:absolute;bottom:0;left:42px;width:25px;height:41px;background:#41605b;border:4px solid #544c43;border-bottom:0}.house-name{font-weight:800;font-size:1.05rem;line-height:1.2}.house-detail{font-size:.84rem;line-height:1.3}.harbor-water{display:flex;align-items:center;gap:1rem;padding:1rem 1.25rem;color:#fff7e7;background:repeating-linear-gradient(172deg,#2c6177 0 15px,#366f82 15px 30px);border-top:9px solid #9b7652}.harbor-water p{margin:.1rem 0 .55rem;color:#e7f3ef}.harbor-boat{font-size:3.4rem;line-height:1}.dock-routes{display:flex;flex-wrap:wrap;gap:.45rem}.dock-routes button{background:#f6e6bd;border-color:#d3b77f;color:#203d3d}.house-floors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:.65rem;list-style:none;padding:0}.house-floors button{display:flex;flex-direction:column;align-items:flex-start;gap:.25rem;width:100%;height:100%;text-align:left;background:#fff9e8;border-left:7px solid var(--village-color)}.house-floors strong{font-size:1.05rem}.house-floors small{color:#435954}.floor-number{font-size:.85rem;color:#315f58}.floor-actions{display:flex;flex-wrap:wrap;gap:.5rem}.floor-studies details{margin:.6rem 0;padding:.6rem;background:#fffdf6;border:1px solid #d4c8af;border-radius:.5rem}@media(max-width:540px){.harbor-heading{padding:.8rem}.harbor-heading>span{font-size:.8rem}.harbor-houses{padding:.85rem .35rem}.house-roof{width:104px;height:37px}.house-wall{width:94px;height:65px}.house-door{left:34px}.house-art{height:108px}.house-name{font-size:.96rem}.house-detail{font-size:.76rem}.harbor-water{padding:.8rem;gap:.5rem}.harbor-boat{font-size:2.5rem}.dock-routes button{font-size:.9rem;padding:.5rem}}
 .village-map>.row.spread{flex-wrap:nowrap;align-items:flex-start}.village-map>.row.spread>div:first-child{min-width:0;flex:1}.village-map .avatar-display{flex:none;margin-left:auto}
 .garden-scene{position:relative;overflow:hidden;border:3px solid #477457;border-radius:1rem;margin:1rem 0;padding:1rem;background:linear-gradient(#b8dce5 0 48%,#8bba76 48% 57%,#447b4e 57%);color:#fff9dc;text-shadow:0 2px 2px #24513c;min-height:220px}.garden-sky{font-size:1.5rem;display:flex;justify-content:space-between}.garden-sky span{color:#fff7a6}.garden-showcase{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin:.9rem 0 .5rem}.garden-showcase button{background:#f9f0d2;border:3px solid #977048;border-radius:.7rem;display:grid;justify-items:center;padding:.35rem;min-width:0;min-height:88px;color:#244438;text-shadow:none}.garden-showcase button span{font-size:2rem}.garden-showcase button small{overflow-wrap:anywhere}.garden-scene p{margin:.3rem 0 0;font-weight:700}.decor-grid{width:min(100%,550px);grid-template-columns:repeat(3,minmax(0,1fr));padding:.9rem;border:3px solid #517657;border-radius:1rem;background:linear-gradient(140deg,#79aa6c,#447b53)}.decor-grid button{height:100px;background:#dce8ad;border:3px solid #9a7a53;box-shadow:inset 0 0 0 3px #f7e7a9}.decor-grid button:hover{background:#f3e7ad}@media(max-width:550px){.garden-showcase{grid-template-columns:repeat(2,minmax(0,1fr))}.decor-grid button{height:76px}}
+.family-grid,.family-list{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+.family-card,.family-grid form{overflow-wrap:anywhere;background:#fffaf0;border:1px solid #c8b995;border-radius:16px;padding:1rem;margin:.5rem 0;color:#173f36}
+.family-grid label{display:grid;gap:.35rem;margin:.6rem 0}.family-grid label[hidden]{display:none}
+.family-grid input,.family-grid select,.family-card progress{width:100%;min-width:0;font:inherit;padding:.5rem}
+.family-card progress{padding:0;accent-color:#18644d}
+#student-family{overflow-wrap:anywhere}#student-family summary{cursor:pointer;font-weight:bold;padding:.5rem}
 </style>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to game</a>
 <header><div class="wrap"><div><h1 class="game-title">Apothecary Quest</h1><div class="tag">A pharmacy study adventure</div></div><div class="row"><div id="rank" class="status"></div><span id="sync-indicator" class="status" role="status" hidden></span><button id="account" hidden>Sign in</button><button id="logout" hidden>Log out</button></div></div></header>
+<aside class="wrap panel" id="student-family" hidden></aside>
 <main class="wrap" id="main" tabindex="-1"></main>
 <script src="./teacher-data.js?v=packet-20261205"></script>
 <script>
@@ -754,6 +761,7 @@ async function syncProgress() {
     }
     if (!response.ok) throw new Error('Sync failed');
     const cloud = await response.json();
+    if(cloud.family && sessionToken===sentToken)refreshFamily(null,cloud.family);
     if (sessionToken!==sentToken) return;
     if (Array.isArray(cloud.acknowledged) && cloud.acknowledged.length) {
       const acknowledged=new Set(cloud.acknowledged);
@@ -919,6 +927,8 @@ if (syncEndpoint && !parentView && !teacherView) {
   scheduleSync();
   heartbeat(sessionToken);
   setInterval(()=>heartbeat(sessionToken),60000);
+  setInterval(()=>refreshFamily(),30000);
+  document.addEventListener('visibilitychange',()=>refreshFamily());
 }
 let stopWorld = () => {};
 
@@ -960,6 +970,97 @@ function parentLogin(message='') {
     } finally {submit.disabled=false;}
   };
   focusTitle();
+}
+function goalCards(family,parent){
+  return family.goals.map(g=>{
+    const status=g.given?'Reward given':g.earned?'Reward earned':g.kind==='custom'?'Parent checks completion':g.current+' / '+g.target;
+    const action=(name,label)=>'<button type="button" data-action="'+name+'" data-goal="'+esc(g.id)+'">'+label+'</button>';
+    return '<article class="family-card"><strong>'+esc(g.title)+'</strong><div>'+esc(status)+'</div>'+
+      (!g.earned && g.kind!=='custom'?'<progress aria-label="Goal progress" value="'+Number(g.current)+'" max="'+Number(g.target)+'"></progress>':'')+
+      '<p>🎁 '+esc(g.reward)+'</p>'+
+      (parent&&!g.given?'<div class="row">'+(g.earned?action('give','Reward given'):
+        (g.kind==='custom'?action('confirm','Confirm completed'):'')+action('remove','Remove'))+'</div>':'')+'</article>';
+  }).join('');
+}
+function setupParentFamily(family,token){
+  const root=document.querySelector('#parent-family');
+  if(!family || !root)return;
+  const find=selector=>root.querySelector(selector);
+  const draw=()=>{
+    find('.family-list').innerHTML=goalCards(family,true)||'<p>Choose a goal and agree on a reward together.</p>';
+    find('.last-nudge').textContent=family.nudge?'Last nudge · '+new Date(family.nudge.sent).toLocaleTimeString()+
+      (family.nudge.seen?' · Acknowledged':' · Waiting for acknowledgement'):'';
+  };
+  draw();
+  async function update(payload){
+    const status=find('[role=status]');
+    const controls=root.querySelectorAll('button');
+    controls.forEach(button=>button.disabled=true);
+    status.textContent='Saving…';
+    try{
+      const result=await parentRequest('/family','POST',payload);
+      if(parentToken!==token)return;
+      family=result.family;
+      draw();
+      status.textContent=payload.action==='nudge'?(result.pushAccepted?'Saved in game. Apple accepted the alert.':'Saved in game. No phone alert was sent.'):'Goals updated.';
+      if(payload.action==='create'){find('#new-goal').reset();choose();}
+    }catch(error){status.textContent=error.message;}
+    finally{controls.forEach(button=>button.disabled=false);}
+  }
+  const form=find('#new-goal');
+  const fields=form.elements;
+  function choose(){
+    const custom=fields.kind.value==='custom';
+    fields.description.parentElement.hidden=!custom;
+    fields.description.required=custom;
+    fields.targetCount.parentElement.hidden=custom;
+    fields.targetCount.required=!custom;
+    fields.targetCount.disabled=custom;
+    fields.targetCount.max=fields.kind.value==='mastery'?280:365;
+  }
+  fields.kind.onchange=choose;
+  choose();
+  form.onsubmit=e=>{
+    e.preventDefault();
+    update({action:'create',kind:fields.kind.value,title:fields.description.value,target:Number(fields.targetCount.value),reward:fields.reward.value});
+  };
+  find('#send-nudge').onsubmit=e=>{
+    e.preventDefault();
+    update({action:'nudge',message:e.target.elements.message.value});
+  };
+  find('.family-list').onclick=e=>{
+    const button=e.target.closest('button[data-action]');
+    if(!button)return;
+    const {action,goal:id}=button.dataset;
+    if(confirm(button.textContent+' — '+button.closest('article').querySelector('strong').textContent+'?'))update({action,id});
+  };
+}
+let familyRequest=0;
+async function refreshFamily(id,family){
+  const token=sessionToken;
+  if(!token || parentView || teacherView || teacherDemoView || document.visibilityState==='hidden')return;
+  const serial=++familyRequest;
+  const box=document.querySelector('#student-family');
+  if(!box)return;
+  try{
+    if(!family){
+      const response=await api('/family',id?{action:'dismiss',id}:{action:'read'});
+      if(!response.ok)throw new Error();
+      family=(await response.json()).family;
+    }
+    if(serial!==familyRequest || token!==sessionToken)return;
+    const nudge=family.nudge;
+    const show=nudge&&!nudge.seen;
+    const open=box.querySelector('details')?.open;
+    const html=(show?'<div role="status"><strong>✉ From home</strong> '+esc(nudge.message)+' <button id="got-it">Got it</button></div>':'')+
+      (family.goals.length?'<details><summary>Family goals · '+family.goals.filter(g=>!g.given).length+' active</summary><div class="family-list">'+goalCards(family,false)+'</div></details>':'');
+    box.hidden=!html;
+    if(box.dataset.render===html)return;
+    box.dataset.render=html;
+    box.innerHTML=html;
+    if(open && box.querySelector('details'))box.querySelector('details').open=true;
+    if(show)box.querySelector('button').onclick=()=>refreshFamily(nudge.id);
+  }catch{if(id && token===sessionToken && box.querySelector('button'))box.querySelector('button').textContent='Retry acknowledgement';}
 }
 async function loadParentReport() {
   const token=parentToken;
@@ -1008,6 +1109,26 @@ async function loadParentReport() {
     <li><strong>${answerAttempts}</strong> recorded answer attempts (including retries)</li>
     <li><strong>${elapsed(activeSeconds)}</strong> estimated active answering time</li>
     <li>Last completed round: ${completed.length?esc(new Date(completed[0].finished).toLocaleString()):'No completed rounds reported yet'}</li></ul>
+    ${data.family?`    <section id="parent-family" class="daily-board">
+      <h3>Family goals &amp; rewards</h3>
+      <div class="family-list"></div>
+      <div class="family-grid">
+        <form id="new-goal"><h4>Set a goal</h4>
+          <label>Goal<select name="kind"><option value="mastery">Total cards mastered</option><option value="streak">Study streak in days</option><option value="custom">Custom goal</option></select></label>
+          <label>Target<input name="targetCount" type="number" min="1" value="10" required></label>
+          <label hidden>What should they achieve?<input name="description" maxlength="100" placeholder="Explain five cards to me"></label>
+          <label>Reward<input name="reward" maxlength="80" required list="reward-ideas" placeholder="30 minutes of screen time"></label>
+          <datalist id="reward-ideas"><option value="30 minutes of screen time"><option value="Favorite candy"><option value="$5 allowance"></datalist>
+          <p>Existing mastery and current streak count. You confirm custom goals and give rewards yourself.</p>
+          <button class="primary">Add goal</button>
+        </form>
+        <form id="send-nudge"><h4>Send encouragement</h4>
+          <label>Message<input name="message" maxlength="100" required value="Ready for a quick study round? You’ve got this!"></label>
+          <p>The latest nudge appears in the game for 24 hours. Students who opt in can also get a private iPhone alert. Allow 15 minutes between nudges.</p>
+          <button>Send nudge</button><p class="last-nudge"></p>
+        </form>
+      </div><p role="status"></p>
+    </section>`:''}
     <section class="daily-board"><h3>Daily email report</h3><p>Choose a delivery time in Mountain time. Morning emails summarize yesterday; noon or later emails summarize today so far. Only synced activity appears.</p><label class="check-row"><input id="parent-daily-email" type="checkbox" ${data.dailyEmail?'checked':''}> Email me a daily report</label><label>Delivery time (Mountain time)<input id="parent-daily-time" type="time" value="${esc(data.dailyEmailTime||'07:10')}" required></label><button id="parent-email-save" type="button">Save email settings</button><p id="parent-email-status" role="status">${data.dailyEmail?'Daily reports are on.':'Daily reports are off.'}</p></section>
     <h3>Teacher villages and rewards</h3><p>${passedVillages.length} passed off · ${(studentExtras.purchases||[]).length} decorations bought · ${Math.max(0,earned-spent)} garden coins available · ${Object.keys(studentExtras.costumeChoices||{}).length} costumes chosen</p>
     <p>${recent.filter(event=>event.mode==='flashcards').length} flashcards reviewed in the last 30 days.</p>
@@ -1026,6 +1147,7 @@ async function loadParentReport() {
     <h3>Performance by quest</h3><div class="report-table" tabindex="0" role="region" aria-label="Performance by quest"><table><thead><tr><th scope="col">Quest</th><th scope="col">Mastery</th><th scope="col">30-day accuracy</th></tr></thead><tbody>
     ${sections.map(section=>`<tr><th scope="row">${esc(section.name)}</th><td>${section.mastery}</td><td>${score(section.result)}</td></tr>`).join('')}</tbody></table></div>
     <h3>Recent rounds</h3>${events.length?`<ul>${events.slice(0,15).map(event=>`<li>${esc(new Date(event.finished).toLocaleString())} · ${labels[event.mode]} · ${score(aggregate(event.areas))}${event.mode==='definitions'?' (self-rated)':''}${event.completed===false?' · Incomplete':''}${event.browser?' · '+esc(event.browser):''}${event.guest?' · Guest sync':''}${Number.isInteger(event.answers)?' · '+event.answers+' attempts · '+elapsed(event.seconds):''}</li>`).join('')}</ul>`:'<p>No study activity has synced yet.</p>'}</section>`;
+  setupParentFamily(data.family,token);
   document.querySelector('#report-refresh').onclick=()=>loadParentReport().catch(error=>{const status=document.querySelector('#report-status');if(status)status.textContent=error.message;});
   document.querySelector('#parent-email-save').onclick=async()=>{const button=document.querySelector('#parent-email-save'),input=document.querySelector('#parent-daily-email'),time=document.querySelector('#parent-daily-time'),status=document.querySelector('#parent-email-status');if(!time.checkValidity()){time.reportValidity();return;}button.disabled=true;try{const saved=await parentRequest('/parent-email-preference','POST',{enabled:input.checked,time:time.value});status.textContent=saved.dailyEmail?`Daily reports are on for ${saved.dailyEmailTime} Mountain time.`:'Daily reports are off.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
   document.querySelector('#report-logout').onclick=async()=>{

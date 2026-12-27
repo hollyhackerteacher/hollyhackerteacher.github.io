@@ -39,3 +39,11 @@ let latest = local
 local.merge(cloud, sent: latest)
 precondition(local.usage.isEmpty)
 print("Native catalog, quiz, mastery, garden and sync checks passed.")
+
+let reportData = Data("""
+{"records":{},"activity":[],"streak":{"current":1,"best":2},"dailyEmail":false,"dailyEmailTime":"07:10",
+"family":{"nudge":{"id":"n","message":"Ready?","sent":100},
+"goals":[{"id":"g","title":"Master 5 cards","kind":"mastery","target":5,"current":2,"reward":"Movie night"}]}}
+""".utf8)
+let parent = try JSONDecoder().decode(ParentReport.self, from: reportData)
+precondition(parent.family?.goals.first?.current == 2 && parent.family?.nudge?.seen == nil)

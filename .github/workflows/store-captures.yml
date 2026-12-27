@@ -1,0 +1,25 @@
+name: App Store screenshots
+on:
+  pull_request:
+    paths:
+      - 'ios/screenshots/**'
+      - '.github/workflows/store-captures.yml'
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: bash ios/screenshots/capture.sh
+      - run: swift ios/screenshots/verify.swift screenshots/*/*.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Apothecary-Quest-App-Store
+          path: screenshots/
+          if-no-files-found: error
+          retention-days: 14

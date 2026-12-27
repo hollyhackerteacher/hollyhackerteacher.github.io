@@ -1,0 +1,7 @@
+xcuserdata/
+DerivedData/
+App/Catalog.json
+*.xcarchive
+*.ipa
+*.p12
+*.mobileprovision

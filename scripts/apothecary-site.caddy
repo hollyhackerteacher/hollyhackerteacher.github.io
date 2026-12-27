@@ -6,7 +6,7 @@ apothecaryquest.fireboltservices.com {
         Referrer-Policy strict-origin-when-cross-origin
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
     }
-    rewrite * /annastudy{uri}
+    rewrite * /ApothecaryQuest{uri}
     reverse_proxy https://www.fireboltservices.com {
         header_up Host www.fireboltservices.com
     }

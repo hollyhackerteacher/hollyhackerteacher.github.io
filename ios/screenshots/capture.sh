@@ -25,7 +25,7 @@ print(next(d["udid"] for name in sys.argv[1:] for runtime in reversed(list(devic
   xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3
   for scene in 01-world 02-match 03-shop 04-family 05-parent 06-garden; do
     SIMCTL_CHILD_QUEST_SCENE="${scene#*-}" xcrun simctl launch --terminate-running-process "$device" "$bundle"
-    sleep 5
+    sleep 8
     file="$folder/$scene.png"
     xcrun simctl io "$device" screenshot "$file"
     python3 -c 'import struct,sys
@@ -36,5 +36,5 @@ assert [width,height]==list(map(int,sys.argv[2:]))' "$file" "$2" "$3"
   done
   xcrun simctl shutdown "$device"
 }
-capture iPhone 1206 2622 "iPhone 16 Pro" "iPhone 17 Pro" "iPhone 17"
+capture iPhone 1206 2622 "iPhone 16 Pro" "iPhone 18 Pro" "iPhone 17 Pro" "iPhone 17"
 capture iPad 2064 2752 "iPad Pro 13-inch (M4)" "iPad Pro 13-inch (M5)"

@@ -13,6 +13,14 @@ The initial archive contained 26 photos. The December 5 follow-up supplied the t
 
 The village names and screen colors are game design choices. Every imported row retains its photographed page and its printed section label. IMG_2418, IMG_2423, IMG_2428, IMG_2433, and IMG_2439 are prefix, suffix, or overview sheets used for cross-checking, rather than individual quiz rows.
 
+## Verified correction
+
+Build 2 and the web client use tetracycline antibiotic for Vibramycin and the
+-cycline clue. See [doxycycline](https://medlineplus.gov/druginfo/meds/a682063.html)
+and [minocycline](https://medlineplus.gov/druginfo/meds/a682101.html).
+The 77 entries with unavailable dosage forms are excluded from form prompts.
+Course owner confirmation of the missing forms and printed counts remains open.
+
 ## Source ambiguities
 
 - The Pain heading says “38 medications,” but the four consecutive detailed table pages contain 37 rows (12 + 11 + 9 + 5). The review page includes some additional brand examples, which do not establish an omitted table row. No speculative entry was added.

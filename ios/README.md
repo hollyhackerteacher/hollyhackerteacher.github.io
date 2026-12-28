@@ -18,12 +18,15 @@ team settings, profiles and signing keys out of commits.
 ## Check before release
 
 Use a dedicated test student. Login, progress and logout use the live service.
-There is no account creation or data reset in the app. Teacher
-portals, boss exams, companions, decorations and other advanced modes remain
-on the website. Study packet ambiguities are listed in ../annastudy/SOURCE_REVIEW.md.
+There is no account creation or data reset in the app. Build 2 includes student teacher-sharing controls, study library, arena, pass-off,
+wardrobe and garden. Teachers review reports on the website. Build 1 does not
+include those new student controls. Practice resets on sign-in and uses memory only
+in Build 2. The app removes legacy practice saves on startup. Study packet ambiguities are listed in ../annastudy/SOURCE_REVIEW.md.
 Have the course owner review the content before public distribution.
 
-1. Check sign-in failures, sign in and compare stars and plots with the website.
+1. Check the privacy manifest against the data disclosed in App Store Connect,
+   including optional teacher invitations, family messages and usage summaries.
+   Check sign-in failures, sign in and compare stars and plots with the website.
 2. Finish a name round, review due cards, plant a seed, and verify the changes
    and activity on the website. Check that class practice leaves mastery alone.
 3. After login, disconnect, answer cards, quit and reopen. Reconnect and retry

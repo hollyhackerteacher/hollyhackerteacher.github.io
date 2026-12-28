@@ -16,13 +16,17 @@ struct World: View {
                     AdventureShop(catalog: catalog)
                 } label: {
                     VStack(alignment: .leading) {
-                        Image("Apothecary").resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 14))
+                        Image("Apothecary").resizable().scaledToFit().frame(maxHeight: 320).clipShape(RoundedRectangle(cornerRadius: 14))
                         Text("Enter your apothecary").font(.headline)
                         Text("Solo adventures · Shop · Creatures").font(.caption)
                     }
                 }
                 StudentNudge()
                 Section("Guild toolkit") {
+                    let guild = progress.guild
+                    if !guild.equippedCostume.isEmpty || !guild.equippedCompanion.isEmpty {
+                        Label([guild.equippedCostume, guild.equippedCompanion].filter { !$0.isEmpty }.joined(separator: " · ").capitalized, systemImage: "person.crop.circle")
+                    }
                     NavigationLink("Grand Arena", destination: Arena(catalog: catalog))
                     NavigationLink("Study library", destination: StudyLibrary(catalog: catalog))
                     NavigationLink("Enchanted garden & coin shop", destination: EnchantedGarden(catalog: catalog))
@@ -30,6 +34,7 @@ struct World: View {
                 }
                 Section("Today") {
                     SyncStatus()
+                    if due.isEmpty && !progress.records.isEmpty { Text("No reviews due. New cards return after ten minutes.") }
                     NavigationLink {
                         Round(cards: due, pool: catalog.cards, mode: "review")
                     } label: {
@@ -178,7 +183,8 @@ struct Round: View {
                     SyncStatus()
                     if !event.missed.isEmpty {
                         Text("Review these answers").font(.headline)
-                        ForEach(Array(event.missed.enumerated()), id: \.offset) { _, miss in
+                        ForEach(event.missed.indices, id: \.self) { i in
+                            let miss = event.missed[i]
                             Text(miss.prompt)
                             Text(miss.correct).bold().foregroundStyle(Color.guild)
                         }
@@ -490,7 +496,7 @@ struct NewGoal: View {
                     .onChange(of: kind) { _ in target = min(target, 280) }
                     if kind == "custom" { TextField("Explain five cards to me", text: $title) }
                     else {
-                        Stepper("\(target) \(kind == "mastery" ? "cards" : "days")", value: $target, in: 1...(kind == "mastery" ? 280 : 365))
+                        Stepper("\(target) \(kind == "streak" ? "days" : "cards")", value: $target, in: 1...(kind == "mastery" ? 280 : 365))
                         Text(kind == "new" ? "Only cards mastered after this goal is created count." : "Existing mastery and the current streak count.").font(.caption)
                     }
                 }
@@ -803,7 +809,8 @@ private struct Expedition: View {
             if won && mode == .dungeon { Text("🗝️ " + Adventure.halls[route] + " treasure recovered!") }
             if won && mode == .daily { Text("Today’s relic " + ["🪶","💍","🧭","🪬","🪞","💎","🪈"][day % 7]) }
             if mode == .speed { Text("Personal best \(store.progress.shopState.speed)/10") }
-            ForEach(Array(event.missed.enumerated()), id: \.offset) { _, miss in
+            ForEach(event.missed.indices, id: \.self) { i in
+                            let miss = event.missed[i]
                 Text(miss.prompt + " → " + miss.correct)
             }
             Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
@@ -845,8 +852,9 @@ private struct PairGame: View {
         ScrollView {
             VStack(spacing: 18) {
                 Banner(title: "\(found.count) of 4 pairs", subtitle: "\(tries) turns · Match each brand to its generic name.")
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
-                    ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)]) {
+                    ForEach(tiles.indices, id: \.self) { index in
+                        let tile = tiles[index]
                         let matched = found.contains(tile.card.id)
                         let visible = matched || first?.id == tile.id || second?.id == tile.id
                         Button { flip(tile) } label: {
@@ -1166,9 +1174,9 @@ struct EnchantedGarden: View {
                         let slot = book.placed[i]
                         Button(decorations[slot ?? ""] ?? "＋") {
                             store.editGuild { g in
-                                if g.placed[i] != nil { g.placed[i] = nil }
+                                if g.placed[i] != nil { g.place(nil, at: i) }
                                 else if g.purchases.filter({ $0.item == selected }).count > g.placed.filter({ $0 == selected }).count {
-                                    g.placed[i] = selected
+                                    g.place(selected, at: i)
                                 }
                             }
                             selected = ""

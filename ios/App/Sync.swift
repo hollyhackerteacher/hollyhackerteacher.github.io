@@ -60,7 +60,7 @@ private func request(_ path: String, body: Data?, session: Session? = nil) async
     if let session { req.setValue("Bearer " + session.token, forHTTPHeaderField: "Authorization") }
     let (data, response) = try await URLSession.shared.data(for: req)
     guard let http = response as? HTTPURLResponse else { throw Failure.unavailable }
-    if http.statusCode == 401 { throw Failure.expired }
+    if http.statusCode == 401 || (path == "progress" && http.statusCode == 403) { throw Failure.expired }
     guard (200..<300).contains(http.statusCode) else {
         if let error = try? JSONDecoder().decode([String: String].self, from: data), let text = error["error"] {
             throw Failure.message(text)

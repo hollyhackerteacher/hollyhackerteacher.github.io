@@ -90,7 +90,7 @@ struct Usage: Codable {
     var completed = false
     var missed: [Miss] = []
     var config: ArenaConfig?
-    var advancesMastery: Bool { mode != "facts" && mode != "boss" }
+    var advancesMastery: Bool { ["names","review","garden"].contains(mode) }
 
     mutating func record(_ q: Question, correct: Bool, elapsed: Double, last: Bool) {
         finished = milliseconds()
@@ -219,6 +219,7 @@ struct Guild: Codable, Equatable {
     var awards: [Award] = []
     var purchases: [Purchase] = []
     var bossWins: [Win] = []
+    var slotTimes: [Int]?
     var placed = Array<String?>(repeating: nil, count: 9)
     var passed: [Int] = []
     var costumeChoices: [String:String] = [:]
@@ -246,6 +247,12 @@ struct Guild: Codable, Equatable {
         }
         awards += earned.filter { seen.insert($0.id).inserted }
     }
+    mutating func place(_ item: String?, at index: Int) {
+        var stamps = slotTimes ?? Array(repeating: 0, count: 9)
+        stamps[index] = max(milliseconds(), stamps[index] + 1)
+        slotTimes = stamps
+        placed[index] = item
+    }
     mutating func keepEdits(_ local: Guild, since sent: Guild) {
         for a in local.awards { credit(a.id,a.coins) }
         for p in local.purchases where !purchases.contains(where: { $0.id == p.id }) { purchases.append(p) }
@@ -254,7 +261,7 @@ struct Guild: Codable, Equatable {
         costumeChoices.merge(local.costumeChoices) { first,_ in first }
         if local.equippedCostume != sent.equippedCostume { equippedCostume = local.equippedCostume }
         if local.equippedCompanion != sent.equippedCompanion { equippedCompanion = local.equippedCompanion }
-        for i in placed.indices where local.placed[i] != sent.placed[i] { placed[i] = local.placed[i] }
+        for i in placed.indices where local.placed[i] != sent.placed[i] { place(local.placed[i], at: i) }
         companionXp.merge(local.companionXp, uniquingKeysWith: max)
         companionDaily.merge(local.companionDaily, uniquingKeysWith: max)
     }

@@ -277,7 +277,7 @@ function home() {
   document.querySelector('#cases').onclick = () => start(pharmacyCases,'cases','Pharmacy cases');
   document.querySelector('#mixed').onclick = () => start(mix(drugs).slice(0,8), 'facts', 'Mixed challenge');
   document.querySelector('#garden').onclick = openGarden;
-  document.querySelector('#share-teacher')?.addEventListener('click',openTeacherSharing);
+  document.querySelector('#share-teacher')?.addEventListener('click',()=>openTeacherSharing());
   document.querySelector('#mentor-shortcut').onclick = mentorDesk;
   mountWorld();
   if(window.QuestAdventure)QuestAdventure.mount();
@@ -329,7 +329,7 @@ function makeQuestion(drug, index, kind=mode) {
   const brand = brands[Math.floor(Math.random() * brands.length)];
   if (kind === 'facts') {
     if (form && form!=='See teacher sheet' && (index + round.factOffset) % 2 === 1) {
-      return {prompt:'Which dosage forms are listed for '+brand+'?',correct:[form],pool:drugs.map(d=>d.form).filter(Boolean)};
+      return {prompt:'Which dosage forms are listed for '+brand+'?',correct:[form],pool:drugs.map(d=>d.form).filter(f=>f && f!=='See teacher sheet')};
     }
     return {prompt:'What drug class does '+brand+' belong to?',correct:[category],pool:drugs.map(d=>d.category)};
   }
@@ -977,7 +977,7 @@ async function parentRequest(path,method,payload) {
   if (payload) headers['Content-Type']='application/json';
   const response=await fetch(syncEndpoint+path,{method,headers,body:payload ? JSON.stringify(payload) : undefined,signal:AbortSignal.timeout(12000)});
   if (!response.ok) {
-    if(sent && sent===parentToken && [401,403].includes(response.status)){
+    if(sent && sent===parentToken && (response.status===401 || (path==='/report' && response.status===403))){
       setParentToken('');
       parentLogin('Please sign in again.');
     }
@@ -1501,8 +1501,8 @@ if(parentView && !childPreview)setInterval(()=>heartbeat(parentToken),60000);
 
 </script>
 <script src="./map.js"></script>
-<script src="./adventure.js"></script>
-<script src="./expansion.js?v=streak-20261218"></script>
-<script src="./teacher.js"></script>
+<script src="./adventure.js?v=guild-2"></script>
+<script src="./expansion.js?v=guild-2"></script>
+<script src="./teacher.js?v=guild-2"></script>
 </body>
 </html>

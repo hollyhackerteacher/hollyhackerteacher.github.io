@@ -22,7 +22,7 @@ jobs:
       - run: swiftc -frontend -parse ios/App/*.swift
       - run: swiftc ios/App/Game.swift ios/Tests/main.swift -o "$RUNNER_TEMP/game-tests" && "$RUNNER_TEMP/game-tests"
   ios:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803

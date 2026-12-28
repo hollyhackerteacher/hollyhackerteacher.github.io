@@ -170,7 +170,8 @@ let accountId='';
 if(!childPreview)try {accountId=teacherDemoView?sessionStorage.getItem('apothecary-teacher-demo')||'':
   sessionStorage.getItem('apothecary-account') || (sessionStorage.getItem('apothecary-session')?'anna':'');}catch{}
 const browserKeyStorage='apothecary-browser-key-v1';
-const localStorage=childPreview?{getItem:()=>null,setItem:()=>{},removeItem:()=>{}}:{
+const practiceSession=accountId.startsWith('practice-');
+const localStorage=childPreview||practiceSession?{getItem:()=>null,setItem:()=>{},removeItem:()=>{}}:{
   getItem(name){if(name===browserKeyStorage)return window.localStorage.getItem(name);return accountId?window.localStorage.getItem(accountId==='anna'?name:accountId+':'+name):null;},
   setItem(name,value){if(name===browserKeyStorage)return window.localStorage.setItem(name,value);if(accountId)window.localStorage.setItem(accountId==='anna'?name:accountId+':'+name,value);},
   removeItem(name){if(name===browserKeyStorage)return window.localStorage.removeItem(name);if(accountId)window.localStorage.removeItem(accountId==='anna'?name:accountId+':'+name);}
@@ -254,6 +255,7 @@ function home() {
   rank();
   const waiting = drugs.filter(due).length;
   main.innerHTML = `
+    ${practiceSession?'<p role="status">Practice session · Progress resets on your next sign-in.</p>':''}
     <section class="panel harbor-map" aria-label="Village houses and boat routes">
       <div class="harbor-heading"><div><h2 id="dock-title"></h2><p id="dock-caption"></p></div><span id="dock-position"></span></div>
       <div class="harbor-scene"><div id="harbor-houses" class="harbor-houses"></div>
@@ -262,7 +264,7 @@ function home() {
     <details class="quest-list" id="quest-shortcuts"><summary>Original anti-infectives quests</summary><div class="grid">${questCards()}</div><button id="mentor-shortcut">Visit the Guild Mentor</button></details>
     ${teacherDemoView?'<section class="panel"><strong>Teacher practice</strong> · This is your own practice space. It does not change any student’s progress. <a href="?teacher">Return to teacher dashboard</a>.</section>':''}
     <section class="panel"><div class="row spread"><div><h2>Guild progress</h2><p class="muted">${mastered()} of ${drugs.length} drugs mastered · ${waiting} due for review</p><p>${earnedSeeds()} total seeds earned · ${availableSeeds()} available</p></div>
-    <div class="row"><button id="garden">🌱 Homestead garden</button><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button><button id="definitions">Explain in your own words</button><button id="cases">Pharmacy cases</button><button class="primary" id="boss">Boss test with Sarah</button>${childPreview||teacherDemoView?'':'<button id="share-teacher">Share progress with a teacher</button>'}</div></div>
+    <div class="row"><button id="garden">🌱 Homestead garden</button><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button><button id="definitions">Explain in your own words</button><button id="cases">Pharmacy cases</button><button class="primary" id="boss">Boss test with Sarah</button>${childPreview||teacherDemoView||practiceSession?'':'<button id="share-teacher">Share progress with a teacher</button>'}</div></div>
     <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
     <p class="muted">Match a brand and generic name in separate rounds. Match them again at least 24 hours later to earn mastery.</p>
     ${storageOK ? '' : '<p role="status">This browser could not save progress. You can still play in this tab.</p>'}</section>
@@ -275,7 +277,7 @@ function home() {
   document.querySelector('#cases').onclick = () => start(pharmacyCases,'cases','Pharmacy cases');
   document.querySelector('#mixed').onclick = () => start(mix(drugs).slice(0,8), 'facts', 'Mixed challenge');
   document.querySelector('#garden').onclick = openGarden;
-  if(!childPreview && !teacherDemoView)document.querySelector('#share-teacher').onclick=()=>openTeacherSharing();
+  document.querySelector('#share-teacher')?.addEventListener('click',openTeacherSharing);
   document.querySelector('#mentor-shortcut').onclick = mentorDesk;
   mountWorld();
   if(window.QuestAdventure)QuestAdventure.mount();
@@ -807,7 +809,7 @@ async function syncProgress() {
     clearTimeout(syncRetryTimer);
     syncRetryTimer=0;
     syncRetryMs=5000;
-    syncIndicator.textContent=notAccepted?'Activity needs attention':'Saved';
+    syncIndicator.textContent=notAccepted?'Activity needs attention':practiceSession?'Practice session':'Saved';
     if(notAccepted)retrySync();
     rank();
   } catch {

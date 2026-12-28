@@ -55,6 +55,7 @@ const denverDate=stamp=>{
   return `${get('year')}-${get('month')}-${get('day')}`;
 };
 function recordUse(session,now,seconds=0){
+  if(session.practice)return;
   const date=denverDate(now);
   usage.days[date] ||= {student:{},parent:{},teacher:{}};
   const role=usage.days[date][session.role] ||= {};
@@ -86,6 +87,15 @@ function studentState(id){
 function saveAccounts(){
   writeFileSync(accountsFile+'.tmp',JSON.stringify(accounts),{mode:0o600});
   renameSync(accountsFile+'.tmp',accountsFile);
+}
+// Provisioned separately from family accounts. No login exists by default.
+function practiceLogin(username,secret){
+  if(username!=='testplayer' || !secret || secret.length>200)return false;
+  try{
+    const entry=JSON.parse(readFileSync(join(directory,'practice-login.json'),'utf8'));
+    return /^[a-f0-9]{32}$/.test(entry.salt) && /^[a-f0-9]{64}$/.test(entry.hash) &&
+      safeEqual(passwordHash(secret,entry.salt),entry.hash);
+  }catch{return false;}
 }
 function passwordHash(value,saltValue){return scryptSync(value,Buffer.from(saltValue,'hex'),32).toString('hex');}
 function safeEqual(a,b){const x=Buffer.from(a,'hex'),y=Buffer.from(b,'hex');return x.length===y.length && timingSafeEqual(x,y);}
@@ -454,9 +464,11 @@ createServer(async (req,res) => {
       if (limit.tries>=10) return send(429,{error:'Too many attempts. Try again later.'});
       const supplied = typeof login?.password==='string' ? login.password : '';
       const username=login?.username;
+      if(typeof username!=='string')return send(400,{error:'Username required.'});
       const verifier = Object.hasOwn(verifiers,username) ? verifiers[username] : null;
       const registered=Object.hasOwn(accounts.users,username)?accounts.users[username]:null;
-      const valid=supplied.length>0 && supplied.length<=200 && (verifier ? timingSafeEqual(scryptSync(supplied,salt,32),verifier) :
+      const practice=!registered && practiceLogin(username,supplied);
+      const valid=practice || supplied.length>0 && supplied.length<=200 && (verifier ? timingSafeEqual(scryptSync(supplied,salt,32),verifier) :
         registered ? safeEqual(passwordHash(supplied,registered.salt),registered.hash) : false);
       if (!valid) {
         limit.tries++;
@@ -466,8 +478,13 @@ createServer(async (req,res) => {
       failed.delete(ip);
       const token = randomBytes(32).toString('base64url');
       const role=registered?.role || (username==='parent'?'parent':'student');
-      const studentId=registered?.studentId || 'anna';
+      const studentId=practice ? 'practice-'+randomBytes(16).toString('hex') : registered?.studentId || 'anna';
       const newSession={expiry:now+expiresIn,lastSeen:now,username,role,studentId};
+      if(practice){
+        const active=[...sessions].filter(([,s])=>s.practice);
+        if(active.length>=8)sessions.delete(active[0][0]);
+        newSession.practice={records:{},beds:Array(8).fill(null),extras:{}};
+      }
       sessions.set(token,newSession);
       recordUse(newSession,now);
       return send(200,username==='Anna' ? {token,accountId:'anna',browserKey:guestBrowser(login.browserKey) ? login.browserKey : issueGuestToken()} :
@@ -487,6 +504,12 @@ createServer(async (req,res) => {
       session.lastPulse=now;
       recordUse(session,now,elapsed);
       return send(204);
+    }
+    // Only gameplay and read-only empty family data are available in practice.
+    if(session.practice && req.url!=='/progress'){
+      if(req.method==='POST' && req.url==='/family' && (await readJson(req))?.action==='read')
+        return send(200,{family:familyView(session.practice,now)});
+      return send(403,{error:'Sharing and notifications are unavailable in practice.'});
     }
     if(req.url==='/family' && req.method==='POST'){
       const input=await readJson(req);
@@ -601,7 +624,7 @@ createServer(async (req,res) => {
       const input=await readJson(req);
       const studentId=session.studentId;
       const browser=session.role==='student' && studentId==='anna'?guestBrowser(input?.browserKey):'';
-      const owned=studentState(studentId);
+      const owned=session.practice || studentState(studentId);
       const {updated,acknowledged,usageAcknowledged}=mergeProgress(input,now,browser,false,owned);
       updated.adventure=mergeAdventure(owned.adventure,input.adventure,now);
       if(owned.family){
@@ -609,7 +632,8 @@ createServer(async (req,res) => {
       }
       const streak=session.role==='student'?grantStreakAwards(updated,now):streakFor(updated.activity||[],now);
       awardGoals(updated,now,streak.current);
-      saveProgress(updated,studentId);
+      if(session.practice)session.practice=updated;
+      else saveProgress(updated,studentId);
       return send(200,{adventure:updated.adventure,family:session.role==='student'?familyView(updated,now,streak.current):undefined,records:updated.records,beds:updated.beds,extras:updated.extras,streak,acknowledged,usageAcknowledged});
     }
     send(404,{error:'Unknown endpoint.'});

@@ -8,7 +8,7 @@ window.QuestAdventure=(()=>{
     ['🎴','Memory Match','Turn over four brand and generic pairs.'],
     ['⚗️','Potion Rush','Collect ingredients and fill a fantasy order.'],
     ['⚔️','Dungeon Run','Defeat two guards and a boss.'],
-    ['📖','Relaxed Study','Six cards at your own pace.'],
+    ['📖','Relaxed Study','Get three of six at your own pace.'],
     ['🔮','Daily Mystery','A different expedition each UTC day.']
   ];
   const shops=['Dusty stall','Oak counter','Herb loft','Lantern arcade','Dragon workshop','Moonlit village'];
@@ -22,7 +22,7 @@ window.QuestAdventure=(()=>{
   const visitors=()=>book.shop===5?['👑 The moon queen','🦄 The star rider','🧞 The sea genie']:['🧙 The archivist','🧚 The lamplighter','🧜 The tide singer'];
   const effects=['The lost map glows!','A floating light guides the caravan!','The harbor fills with music!'];
   const decor=['🪴 Herb shelf','🏮 Paper lantern','🔭 Star tower'];
-  const today=()=>Math.floor(Date.now()/86400000);
+  const today=()=>Math.floor(Date.parse(new Date().toLocaleDateString('sv-SE',{timeZone:'America/Denver'})+'T00:00:00Z')/86400000);
   const bits=x=>x.toString(2).split('1').length-1;
   const materials=()=>earnedSeeds()+bits(book.medals)*2+bits(book.recipes)*3+bits(book.vaults)*4;
   const save=()=>({...book});
@@ -123,9 +123,11 @@ window.QuestAdventure=(()=>{
     let first=-1,tries=0,shown=Date.now(),busy=false;
     screen('Memory Match','<p id="pairs">Find four brand and generic pairs.</p><div class="ad-grid">'+tiles.map((t,i)=>btn('tile',i,'✦ '+(i+1))).join('')+'</div>');
     const buttons=main.querySelectorAll('[data-play=tile]');
+    const label=(button,i)=>button.setAttribute('aria-label','Face-down card '+(i+1)+' of '+tiles.length);
+    buttons.forEach(label);
     bind('[data-play=tile]',i=>{
       if(busy||i===first)return;
-      const tile=tiles[i];buttons[i].textContent=tile.name;
+      const tile=tiles[i];buttons[i].removeAttribute('aria-label');buttons[i].textContent=tile.name;
       if(first<0){first=i;return;}
       tries++;
       const a=first;first=-1;
@@ -138,7 +140,7 @@ window.QuestAdventure=(()=>{
         if(found.size===4){results(1,4-missed.size,4,true,{},'All four matched in '+tries+' turns. Score counts first matches.');return;}
       }else{
         missed.add(tiles[a].d.id);missed.add(tile.d.id);busy=true;
-        const timer=setTimeout(()=>{for(const n of [a,i])buttons[n].textContent='✦ '+(n+1);busy=false;},950);
+        const timer=setTimeout(()=>{for(const n of [a,i]){buttons[n].textContent='✦ '+(n+1);label(buttons[n],n);}busy=false;},950);
         stopWorld=()=>clearTimeout(timer);
       }
       main.querySelector('#pairs').textContent=found.size+' pairs · '+tries+' turns';
@@ -175,7 +177,7 @@ window.QuestAdventure=(()=>{
       ended=true;
       if(kind===0&&count<deck.length)record.complete();
       if(kind===2&&hits>=3)return brew(hits,count,recipe);
-      const won=hits>=[1,4,3,6,0,4][kind];
+      const won=hits>=[1,4,3,6,3,4][kind];
       const patch=kind===0?{speed:hits}:won&&kind===3?{vaults:1<<hall}:won&&daily?{daily:day}:{};
       const story=kind===0?'Personal best: '+Math.max(hits,book.speed):won&&kind===3?'🗝️ '+halls[hall]+' treasure recovered!':
         won&&daily?'Today’s relic: '+['🪶','💍','🧭','🪬','🪞','💎','🪈'][day%7]:!won?'Use the answer hints and try again.':'';

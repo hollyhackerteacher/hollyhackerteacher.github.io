@@ -228,8 +228,18 @@ function mergeProgress(input, now, browser='', guest=false, state=studentState('
     {id:'legacy-'+index+'-'+item,item}:item).filter(item=>item && typeof item.id==='string' &&
       item.id.length<100 && validDecorations.includes(item.item));
   const purchases=mergeById(normalized(oldExtras.purchases),normalized(incomingExtras.purchases)).slice(0,500);
-  const placed=Array.from({length:9},(_,i)=>oldExtras.placed?.[i] || incomingExtras.placed?.[i] || null)
-    .map(id=>validDecorations.includes(id)?id:null);
+  // A newer empty square is an intentional removal. Legacy uploads can
+  // populate empty unversioned slots but cannot undo a later arrangement.
+  const slotTimes=Array.from({length:9},(_,i)=>{
+    const stamp=incomingExtras.slotTimes?.[i];
+    return Math.max(oldExtras.slotTimes?.[i]||0,Number.isSafeInteger(stamp)&&stamp<=now+60000?stamp:0);
+  });
+  const placed=slotTimes.map((stamp,i)=>{
+    const previous=oldExtras.slotTimes?.[i]||0;
+    const item=stamp>previous ? incomingExtras.placed?.[i] :
+      oldExtras.placed?.[i] || (!previous && incomingExtras.placed?.[i]);
+    return validDecorations.includes(item)?item:null;
+  });
   const passed=[...new Set([...(Array.isArray(oldExtras.passed)?oldExtras.passed:[]),...(Array.isArray(incomingExtras.passed)?incomingExtras.passed:[])])]
     .filter(id=>Number.isInteger(id)&&id>=10&&id<16);
   const validCostumes=['hat','cloak','staff','satchel','amulet'];
@@ -239,7 +249,7 @@ function mergeProgress(input, now, browser='', guest=false, state=studentState('
     if(validCostumes.includes(choice))costumeChoices[id]=choice;
   }
   const extras={awards,bossWins,purchases,
-    placed,passed,costumeChoices,
+    placed,slotTimes,passed,costumeChoices,
     equippedCostume:validCostumes.includes(incomingExtras.equippedCostume)?incomingExtras.equippedCostume:(oldExtras.equippedCostume||''),
     equippedCompanion:['dragon','fox','owl'].includes(incomingExtras.equippedCompanion)?incomingExtras.equippedCompanion:(oldExtras.equippedCompanion||'')};
   extras.companionXp={};
@@ -478,6 +488,8 @@ createServer(async (req,res) => {
       failed.delete(ip);
       const token = randomBytes(32).toString('base64url');
       const role=registered?.role || (username==='parent'?'parent':'student');
+      if(login.portal && login.portal!==role)
+        return send(403,{error:'Use the '+role+' sign-in page for this account.'});
       const studentId=practice ? 'practice-'+randomBytes(16).toString('hex') : registered?.studentId || 'anna';
       const newSession={expiry:now+expiresIn,lastSeen:now,username,role,studentId};
       if(practice){

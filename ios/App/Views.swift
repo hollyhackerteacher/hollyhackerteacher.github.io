@@ -16,21 +16,32 @@ struct World: View {
                     AdventureShop(catalog: catalog)
                 } label: {
                     VStack(alignment: .leading) {
-                        Image("Apothecary").resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 14))
+                        Image("Apothecary").resizable().scaledToFit().frame(maxHeight: 320).clipShape(RoundedRectangle(cornerRadius: 14))
                         Text("Enter your apothecary").font(.headline)
                         Text("Solo adventures · Shop · Creatures").font(.caption)
                     }
                 }
                 StudentNudge()
+                Section("Guild toolkit") {
+                    let guild = progress.guild
+                    if !guild.equippedCostume.isEmpty || !guild.equippedCompanion.isEmpty {
+                        Label([guild.equippedCostume, guild.equippedCompanion].filter { !$0.isEmpty }.joined(separator: " · ").capitalized, systemImage: "person.crop.circle")
+                    }
+                    NavigationLink("Grand Arena", destination: Arena(catalog: catalog))
+                    NavigationLink("Study library", destination: StudyLibrary(catalog: catalog))
+                    NavigationLink("Enchanted garden & coin shop", destination: EnchantedGarden(catalog: catalog))
+                    NavigationLink("Wardrobe & companions", destination: Wardrobe(catalog: catalog))
+                }
                 Section("Today") {
                     SyncStatus()
+                    if due.isEmpty && !progress.records.isEmpty { Text("No reviews due. New cards return after ten minutes.") }
                     NavigationLink {
                         Round(cards: due, pool: catalog.cards, mode: "review")
                     } label: {
                         Label("Review due cards (\(due.count))", systemImage: "clock.arrow.circlepath")
                     }.disabled(due.isEmpty)
                     NavigationLink {
-                        Round(cards: catalog.cards, pool: catalog.cards, mode: "names")
+                        Round(cards: catalog.cards, pool: catalog.cards, mode: "facts", count: 8)
                     } label: {
                         Label("Mixed challenge", systemImage: "shuffle")
                     }
@@ -68,6 +79,18 @@ struct Village: View {
     var body: some View {
         List {
             Text(region.story).font(.system(.title3, design: .serif))
+            NavigationLink("Flashcards") { FlashDeck(cards: cards) }
+            if region.id >= 10 {
+                let mastered = cards.filter { store.progress.stage($0) == 3 }.count
+                Text(store.progress.guild.passed.contains(region.id) ? "Village passed" :
+                     "Reach 90% mastery and win twice on different days. Mastered \(mastered)/\(cards.count) · \(store.progress.guild.wins(region.id)) winning days.")
+                NavigationLink("Village guardian") {
+                    Round(cards: cards, pool: pool, mode: "boss", config: ArenaConfig(villages: [region.id]))
+                }
+                ForEach(Set(cards.compactMap { $0.section }).sorted(), id: \.self) { section in
+                    NavigationLink(section) { FlashDeck(cards: cards.filter { $0.section == section }) }
+                }
+            }
             NavigationLink("Name challenge") { Round(cards: cards, pool: pool, mode: "names") }
             NavigationLink("Class challenge") { Round(cards: cards, pool: pool, mode: "facts") }
             Section("Study cards") {
@@ -99,9 +122,20 @@ struct Round: View {
     @State private var selection: String?
     @State private var shown = Date()
 
-    init(cards: [Card], pool: [Card], mode: String) {
-        _questions = State(initialValue: cards.shuffled().prefix(10).map { Question($0, pool: pool, mode: mode) })
-        _event = State(initialValue: Usage(mode: mode))
+    let pool: [Card]
+    let dailyVillage: Int?
+    init(cards: [Card], pool: [Card], mode: String, count: Int = 10, config: ArenaConfig? = nil,
+         deck: [Question]? = nil, dailyVillage: Int? = nil) {
+        self.pool = pool
+        self.dailyVillage = dailyVillage
+        let items = cards.shuffled().prefix(config?.count ?? count)
+        _questions = State(initialValue: deck ?? items.enumerated().map { i, card in
+            let kind = mode == "boss" ? (i % 3 == 2 ? "facts" : i % 2 == 1 ? "brand" : "names") : mode
+            return Question(card, pool: pool, mode: kind == "facts" && card.usableForm && i % 2 == 1 ? "form" : kind)
+        })
+        var usage = Usage(mode: mode)
+        usage.config = config
+        _event = State(initialValue: usage)
     }
 
     var body: some View {
@@ -120,6 +154,7 @@ struct Round: View {
                             event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown),
                                          last: index + 1 == questions.count)
                             store.answer(q, correct: good, event: event)
+                            store.finishRound(event, pool: pool, village: dailyVillage)
                         } label: {
                             HStack {
                                 Text(choice).multilineTextAlignment(.leading)
@@ -142,10 +177,14 @@ struct Round: View {
                     }
                 } else {
                     Banner(title: "Round complete", subtitle: "\(event.answers - event.missed.count) of \(event.answers) correct")
+                    if event.mode == "boss" {
+                        Text(event.missed.count * 10 <= event.answers ? "Guardian defeated!" : "Reach 90% to defeat the guardian.")
+                    }
                     SyncStatus()
                     if !event.missed.isEmpty {
                         Text("Review these answers").font(.headline)
-                        ForEach(event.missed, id: \.drugId) { miss in
+                        ForEach(event.missed.indices, id: \.self) { i in
+                            let miss = event.missed[i]
                             Text(miss.prompt)
                             Text(miss.correct).bold().foregroundStyle(Color.guild)
                         }
@@ -361,7 +400,7 @@ struct FamilyBoard: View {
                     }
                 } else {
                     StudentNudge()
-                    if !store.isPreview { NavigationLink("Optional study reminders") { AlertPreferences() } }
+                    if !store.isPreview && !store.practice { NavigationLink("Optional study reminders") { AlertPreferences() } }
                 }
                 if !store.notice.isEmpty { Text(store.notice) }
                 Section("Family goals") {
@@ -457,7 +496,7 @@ struct NewGoal: View {
                     .onChange(of: kind) { _ in target = min(target, 280) }
                     if kind == "custom" { TextField("Explain five cards to me", text: $title) }
                     else {
-                        Stepper("\(target) \(kind == "mastery" ? "cards" : "days")", value: $target, in: 1...(kind == "mastery" ? 280 : 365))
+                        Stepper("\(target) \(kind == "streak" ? "days" : "cards")", value: $target, in: 1...(kind == "mastery" ? 280 : 365))
                         Text(kind == "new" ? "Only cards mastered after this goal is created count." : "Existing mastery and the current streak count.").font(.caption)
                     }
                 }
@@ -770,7 +809,8 @@ private struct Expedition: View {
             if won && mode == .dungeon { Text("🗝️ " + Adventure.halls[route] + " treasure recovered!") }
             if won && mode == .daily { Text("Today’s relic " + ["🪶","💍","🧭","🪬","🪞","💎","🪈"][day % 7]) }
             if mode == .speed { Text("Personal best \(store.progress.shopState.speed)/10") }
-            ForEach(event.missed, id: \.drugId) { miss in
+            ForEach(event.missed.indices, id: \.self) { i in
+                            let miss = event.missed[i]
                 Text(miss.prompt + " → " + miss.correct)
             }
             Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
@@ -796,9 +836,12 @@ private struct PairGame: View {
     @State private var event = Usage(mode: "garden")
     let catalog: Catalog
 
-    init(catalog: Catalog) {
+    let village: Int?
+    init(catalog: Catalog, village: Int? = nil) {
         self.catalog = catalog
-        let cards = QuestMode.memory.deck(catalog, day: Adventure.today)
+        self.village = village
+        let cards = village.map { id in Array(catalog.cards.filter { $0.quest == id }.shuffled().prefix(4)) }
+            ?? QuestMode.memory.deck(catalog, day: Adventure.today)
         _tiles = State(initialValue: cards.flatMap { card in
             [Tile(id: card.id * 2, card: card, text: card.brands[0]),
              Tile(id: card.id * 2 + 1, card: card, text: card.generic)]
@@ -809,8 +852,9 @@ private struct PairGame: View {
         ScrollView {
             VStack(spacing: 18) {
                 Banner(title: "\(found.count) of 4 pairs", subtitle: "\(tries) turns · Match each brand to its generic name.")
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
-                    ForEach(tiles) { tile in
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)]) {
+                    ForEach(tiles.indices, id: \.self) { index in
+                        let tile = tiles[index]
                         let matched = found.contains(tile.card.id)
                         let visible = matched || first?.id == tile.id || second?.id == tile.id
                         Button { flip(tile) } label: {
@@ -818,6 +862,7 @@ private struct PairGame: View {
                                 .background(matched ? Color.guild.opacity(0.22) : Color.secondary.opacity(0.12),
                                             in: RoundedRectangle(cornerRadius: 16))
                         }.buttonStyle(.plain).disabled(matched || second != nil)
+                            .accessibilityLabel(visible ? tile.text : "Face-down card \(index + 1) of \(tiles.count)")
                     }
                 }
                 if second != nil {
@@ -850,7 +895,360 @@ private struct PairGame: View {
         store.answer(q, correct: good, event: event)
         shown = Date()
         if found.count == 4 {
+            if let village {
+                store.editGuild { $0.credit("matching-\(Guild.date)-\(village)", 4) }
+                return
+            }
             store.updateAdventure { $0.finish(.memory, hits: 4, route: 0, day: Adventure.today) }
         }
+    }
+}
+
+struct Arena: View {
+    let catalog: Catalog
+    @EnvironmentObject var store: Store
+    @State private var chosen: Set<Int> = []
+    @State private var count = 10
+    @State private var difficulty = "standard"
+    @State private var selection = "mixed"
+    var body: some View {
+        Form {
+            Section("Villages") {
+                ForEach([0,10,11,12,13,14,15], id: \.self) { id in
+                    Toggle(id == 0 ? "Original anti-infectives" : catalog.regions[id].name,
+                           isOn: Binding(get: { chosen.contains(id) }, set: { on in
+                        if on { chosen.insert(id) } else { chosen.remove(id) }
+                    }))
+                }
+            }
+            Picker("Questions", selection: $count) {
+                ForEach([10,20,30,50], id: \.self) { Text(String($0)) }
+            }
+            Picker("Selection", selection: $selection) {
+                Text("Mixed").tag("mixed")
+                Text("Weak areas").tag("weak")
+                Text("Assessment").tag("assessment")
+            }
+            Picker("Difficulty", selection: $difficulty) {
+                Text("Easy").tag("easy")
+                Text("Standard").tag("standard")
+                Text("Hard").tag("hard")
+            }
+            Text("Score 90% to win. For village pass-off, select just one teacher village. Win on two different days and master 90% of its cards.")
+            NavigationLink("Start battle") {
+                let config = ArenaConfig(villages: chosen.sorted(), count: count, difficulty: difficulty, selection: selection)
+                Round(cards: [], pool: catalog.cards, mode: "boss", config: config,
+                      deck: config.deck(catalog, progress: store.progress))
+            }.disabled(chosen.isEmpty)
+        }.navigationTitle("Grand Arena")
+    }
+}
+
+struct StudyLibrary: View {
+    let catalog: Catalog
+    var body: some View {
+        List {
+            NavigationLink("Flashcards") { FlashDeck(cards: catalog.cards) }
+            NavigationLink("Pharmacy cases") { StudyPrompts(items: catalog.cases, mode: "cases") }
+            NavigationLink("Explain in your own words") { StudyPrompts(items: catalog.definitions, mode: "definitions") }
+            NavigationLink("Name Clue Library") {
+                StudyPrompts(items: catalog.clues.map { clue in
+                    Catalog.Prompt(prompt: "Which class does the packet associate with \(clue[0])?",
+                                   correct: [clue[1]], pool: catalog.clues.map { $0[1] },
+                                   concepts: nil, explanation: clue[2], example: nil)
+                }, mode: "clues")
+            }
+            Text("For coursework only. Name clues are memory aids, not rules for identifying medications.")
+        }.navigationTitle("Study library")
+    }
+}
+
+struct StudyPrompts: View {
+    let items: [Catalog.Prompt]
+    let mode: String
+    @EnvironmentObject var store: Store
+    @State private var index = 0
+    @State private var draft = ""
+    @State private var revealed = false
+    @State private var graded = false
+    @State private var right = false
+    @State private var started = Date()
+    @State private var event: Usage
+    @State private var choices: [String]
+    init(items: [Catalog.Prompt], mode: String) {
+        self.items = items
+        self.mode = mode
+        _event = State(initialValue: Usage(mode: mode))
+        _choices = State(initialValue: items.first?.pool?.shuffled() ?? [])
+    }
+    var body: some View {
+        Form {
+            if index < items.count {
+                let item = items[index]
+                Text(item.prompt).font(.headline)
+                if let concepts = item.concepts {
+                    TextField("Your explanation", text: $draft, axis: .vertical).lineLimit(3...8)
+                    if revealed {
+                        ForEach(concepts, id: \.self) { Text($0) }
+                        Text(item.example ?? "").italic()
+                        if !graded {
+                            Button("I covered the main ideas") { grade(true) }
+                            Button("I need more practice") { grade(false) }
+                        }
+                    } else {
+                        Button("Compare with example") { revealed = true }
+                            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                } else {
+                    ForEach(choices, id: \.self) { option in
+                        Button(option) { grade(item.correct?.contains(option) == true) }.disabled(graded)
+                    }
+                }
+                if graded {
+                    Text(right ? "Correct" : "Review this one").bold()
+                    if let answer = item.correct?.first { Text(answer) }
+                    if let explanation = item.explanation { Text(explanation) }
+                    Button("Continue") {
+                        index += 1
+                        revealed = false
+                        graded = false
+                        draft = ""
+                        started = Date()
+                        if index < items.count { choices = items[index].pool?.shuffled() ?? [] }
+                    }
+                }
+            } else {
+                Text("Round complete · \(event.areas[mode == "clues" ? 9 : 16][0]) of \(items.count) correct")
+            }
+        }.navigationTitle("Study practice")
+    }
+    private func grade(_ good: Bool) {
+        guard !graded else { return }
+        graded = true
+        right = good
+        let area = mode == "clues" ? 9 : 16
+        event.areas[area][1] += 1
+        if good { event.areas[area][0] += 1 }
+        event.answers += 1
+        event.seconds += min(60, max(0, Int(Date().timeIntervalSince(started))))
+        event.finished = milliseconds()
+        event.completed = index + 1 == items.count
+        store.recordRound(event)
+    }
+}
+
+struct FlashDeck: View {
+    let cards: [Card]
+    @EnvironmentObject var store: Store
+    @State private var field = 0
+    @State private var weak = false
+    @State private var turn = 0
+    @State private var revealed = false
+    private let fields = ["Mixed","Brand","Generic","Class","Form"]
+    var body: some View {
+        let group = cards.filter { card in
+            (field != 4 || card.usableForm) && (!weak || store.progress.stage(card) < 3 ||
+                (store.progress.records[String(card.id)]?.due ?? Int.max) <= milliseconds())
+        }
+        return Form {
+            Picker("Study", selection: $field) {
+                ForEach(fields.indices, id: \.self) { i in Text(fields[i]).tag(i) }
+            }
+            Toggle("Struggling or due only", isOn: $weak)
+            if group.isEmpty { Text("No cards match these filters.") }
+            else {
+                let card = group[turn % group.count]
+                let kind = field == 0 ? (turn % 4 == 3 && !card.usableForm ? 3 : turn % 4 + 1) : field
+                Text("\(turn % group.count + 1) / \(group.count) · \(fields[kind]) for")
+                Text(kind == 2 ? card.brands[0] : card.generic).font(.title2.bold())
+                if revealed {
+                    Text(["",card.brands.joined(separator: " / "),card.generic,card.category,card.form][kind]).bold()
+                    Button("Need practice") { record(card, false) }
+                    Button("I knew it") { record(card, true) }
+                } else { Button("Reveal answer") { revealed = true } }
+            }
+            Text("Flashcards count as practice. Use name challenges to advance mastery.")
+        }.navigationTitle("Flashcards")
+        .onChange(of: field) { _ in turn = 0; revealed = false }
+        .onChange(of: weak) { _ in turn = 0; revealed = false }
+    }
+    private func record(_ card: Card, _ good: Bool) {
+        var event = Usage(mode: "flashcards")
+        event.answers = 1
+        event.areas[card.quest] = [good ? 1 : 0,1]
+        event.completed = true
+        store.recordRound(event)
+        turn += 1
+        revealed = false
+    }
+}
+
+struct Wardrobe: View {
+    let catalog: Catalog
+    @EnvironmentObject var store: Store
+    private let outfits = ["hat":"🎩 Apothecary hat","cloak":"🧥 Enchanted cloak","staff":"🪄 Healer staff","satchel":"👜 Potion satchel","amulet":"📿 Mystic amulet"]
+    private let pets = ["dragon":"🐉 Dragon","fox":"🦊 Fox spirit","owl":"🦉 Owl"]
+    var body: some View {
+        let book = store.progress.guild
+        return List {
+            Text("Pass a teacher village to unlock a permanent costume choice and a companion. Train companions with flashcards and completed rounds.")
+            ForEach(book.passed.filter { catalog.regions.indices.contains($0) }, id: \.self) { id in
+                Section(catalog.regions[id].name) {
+                    if let item = book.costumeChoices[String(id)] {
+                        Button((outfits[item] ?? item) + (book.equippedCostume == item ? " ✓" : " · Equip")) {
+                            store.editGuild { $0.equippedCostume = item }
+                        }
+                    } else {
+                        Menu("Choose permanent reward") {
+                            ForEach(outfits.keys.sorted(), id: \.self) { key in
+                                Button(outfits[key] ?? key) {
+                                    store.editGuild { $0.costumeChoices[String(id)] = key; $0.equippedCostume = key }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Section("Companions") {
+                ForEach(Array(Guild.companions.prefix(book.passed.count)), id: \.self) { pet in
+                    let xp = book.companionXp[pet] ?? 0
+                    Button {
+                        store.editGuild { $0.equippedCompanion = pet }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text((pets[pet] ?? pet) + (book.equippedCompanion == pet ? " ✓" : ""))
+                            Text("\(xp) XP · \(xp >= 80 ? "Evolved" : xp >= 30 ? "Growing" : "Young")")
+                        }
+                    }
+                }
+            }
+        }.navigationTitle("Wardrobe")
+    }
+}
+
+struct EnchantedGarden: View {
+    let catalog: Catalog
+    @EnvironmentObject var store: Store
+    @State private var selected = ""
+    private let decorations = ["lantern":"🍄","fountain":"⛲","cottage":"🏠","tree":"🌳","path":"🪨","greenhouse":"🏡"]
+    private var target: Int {
+        let rates = (10...15).map { id -> Double in
+            let group = catalog.cards.filter { $0.quest == id }
+            return Double(group.filter { store.progress.stage($0) == 3 }.count) / Double(max(1,group.count))
+        }
+        return 10 + (rates.firstIndex(of: rates.min() ?? 0) ?? 0)
+    }
+    var body: some View {
+        let id = target
+        let group = catalog.cards.filter { $0.quest == id }
+        let due = catalog.cards.filter { (store.progress.records[String($0.id)]?.due ?? Int.max) <= milliseconds() }
+        let book = store.progress.guild
+        return List {
+            Section("Daily garden quest") {
+                Text("\(catalog.regions[id].name) · Score 70% for 8 coins")
+                NavigationLink("Practice names") { Round(cards: group, pool: catalog.cards, mode: "names", dailyVillage: id) }
+                NavigationLink("Garden sorting") { Round(cards: group, pool: catalog.cards, mode: "facts") }
+                NavigationLink("Treasure hunt · \(due.count) due") { Round(cards: due, pool: catalog.cards, mode: "review") }.disabled(due.isEmpty)
+                NavigationLink("Potion brewing · match pairs") { PairGame(catalog: catalog, village: id) }
+            }
+            Section("Garden shop · \(book.coins) coins") {
+                ForEach(decorations.keys.sorted(), id: \.self) { item in
+                    let cost = Guild.prices[item] ?? 0
+                    let available = book.purchases.filter { $0.item == item }.count - book.placed.filter { $0 == item }.count
+                    VStack(alignment: .leading) {
+                        Text("\(decorations[item] ?? "") \(item.capitalized) · \(available) available")
+                        HStack {
+                            Button("Buy · \(cost)") {
+                                store.editGuild { guild in
+                                    if guild.coins >= cost { guild.purchases.append(.init(id: UUID().uuidString, item: item)) }
+                                }
+                            }.disabled(book.coins < cost)
+                            Button(selected == item ? "Selected" : "Place") { selected = item }.disabled(available <= 0)
+                        }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            Section("Select an item, then tap an empty square") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3)) {
+                    ForEach(0..<9, id: \.self) { i in
+                        let slot = book.placed[i]
+                        Button(decorations[slot ?? ""] ?? "＋") {
+                            store.editGuild { g in
+                                if g.placed[i] != nil { g.place(nil, at: i) }
+                                else if g.purchases.filter({ $0.item == selected }).count > g.placed.filter({ $0 == selected }).count {
+                                    g.place(selected, at: i)
+                                }
+                            }
+                            selected = ""
+                        }.font(.title).buttonStyle(.bordered)
+                        .accessibilityLabel("Square \(i + 1), \(slot ?? "empty")")
+                    }
+                }
+            }
+            Section("Plant collections") {
+                ForEach(10...15, id: \.self) { region in
+                    DisclosureGroup(catalog.regions[region].name) {
+                        ForEach(catalog.cards.filter { $0.quest == region }) { card in
+                            Text(["🫘","🌱","🌿","🌸"][store.progress.stage(card)] + " " + card.brands[0])
+                        }
+                    }
+                }
+            }
+        }.navigationTitle("Enchanted garden")
+    }
+}
+
+struct TeacherSharing: View {
+    struct Reply: Decodable {
+        struct Share: Decodable { let email: String }
+        let shares: [Share]
+    }
+    @EnvironmentObject var store: Store
+    @State private var first = ""
+    @State private var initial = ""
+    @State private var email = ""
+    @State private var status = ""
+    @State private var busy = false
+    @State private var confirm = false
+    @State private var teachers: [String] = []
+    var body: some View {
+        Form {
+            Section("Share your progress") {
+                Text("Your teacher will receive an email and can view your name, progress and activity until you remove access.")
+                TextField("First name or alias", text: $first)
+                TextField("Last initial", text: $initial)
+                TextField("Teacher email", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Invite teacher") { confirm = true }
+                    .disabled(busy || first.isEmpty || initial.count != 1 || email.isEmpty)
+            }
+            if !status.isEmpty { Text(status) }
+            Section("Teachers with access") {
+                ForEach(teachers, id: \.self) { address in
+                    Button("Remove " + address, role: .destructive) {
+                        Task { await refresh("revoke-teacher", ["teacherEmail":address]) }
+                    }.disabled(busy)
+                }
+            }
+        }.navigationTitle("Teacher sharing")
+        .task { await refresh() }
+        .confirmationDialog("Share with \(email)?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Send invitation") {
+                Task { await refresh("share-teacher", ["firstName":first,"lastInitial":initial,"teacherEmail":email]) }
+            }
+        }
+    }
+    private func refresh(_ path: String = "", _ fields: [String:String] = [:]) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            if !path.isEmpty {
+                _ = try await store.teacherRequest(path, fields: fields)
+                email = ""
+                status = "Sharing updated."
+            }
+            let result = try await store.teacherRequest("student-shares")
+            teachers = try JSONDecoder().decode(Reply.self, from: result).shares.map(\.email)
+        } catch { status = error.localizedDescription }
     }
 }

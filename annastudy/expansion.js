@@ -36,6 +36,7 @@ function gainCompanion(amount){
 }
 function mergeCloudExtras(cloud){
   const byId=(local,remote)=>[...local,...remote].filter((item,i,array)=>array.findIndex(other=>other.id===item.id)===i);
+  const layout=extras.placed,times=extras.slotTimes||[];
   const localXp=extras.companionXp||{},localDaily=extras.companionDaily||{};
   extras={...extras,...cloud,
     awards:byId(extras.awards||[],cloud.awards||[]),
@@ -43,6 +44,11 @@ function mergeCloudExtras(cloud){
     passed:[...new Set([...(extras.passed||[]),...(cloud.passed||[])])],
     costumeChoices:{...extras.costumeChoices,...cloud.costumeChoices},
     purchases:byId(extras.purchases||[],cloud.purchases||[])};
+  extras.slotTimes=Array.from({length:9},(_,i)=>{
+    const stamp=cloud.slotTimes?.[i]||0;
+    if(times[i]>stamp)extras.placed[i]=layout[i];
+    return Math.max(times[i]||0,stamp);
+  });
   extras.companionXp=Object.fromEntries(companions.map(c=>[c.id,Math.max(localXp[c.id]||0,cloud.companionXp?.[c.id]||0)]));
   extras.companionDaily={...localDaily,...cloud.companionDaily};
   try{localStorage.setItem(extraKey,JSON.stringify(extras));}catch{storageOK=false;}
@@ -69,7 +75,7 @@ rank=function(){
   const title=n>=200?'Master Apothecary':n>=140?'Guild Alchemist':n>=80?'Potion Keeper':n>=30?'Dispensary Scout':'Apprentice';
   document.querySelector('#rank').textContent='Level '+level+' · '+title;
 };
-const localDate=()=>new Date().toLocaleDateString('en-CA');
+const localDate=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Denver'});
 function dailyTarget(){
   return teacherSets.length ? teacherSets.map((_,i)=>10+i).sort((a,b)=>villageMastery(a)-villageMastery(b))[0] : 0;
 }
@@ -336,12 +342,17 @@ openGarden=function(){
   main.querySelectorAll('[data-select]').forEach(b=>b.onclick=()=>{selectedDecoration=b.dataset.select;main.querySelector('#garden-message').textContent='Choose a garden square for '+decorations.find(d=>d.id===selectedDecoration).name+'.';});
   main.querySelectorAll('[data-slot]').forEach(b=>b.onclick=()=>{
     const slot=Number(b.dataset.slot),current=extras.placed[slot];
-    if(current){extras.placed[slot]=null;saveExtras();openGarden();return;}
+    const put=item=>{
+      extras.placed[slot]=item;
+      extras.slotTimes ||= Array(9).fill(0);
+      extras.slotTimes[slot]=Math.max(Date.now(),(extras.slotTimes[slot]||0)+1);
+    };
+    if(current){put(null);saveExtras();openGarden();return;}
     if(!selectedDecoration)return;
     const owned=extras.purchases.filter(p=>purchaseItem(p)===selectedDecoration).length;
     const used=extras.placed.filter(id=>id===selectedDecoration).length;
     if(used>=owned)return;
-    extras.placed[slot]=selectedDecoration;selectedDecoration='';saveExtras();openGarden();
+    put(selectedDecoration);selectedDecoration='';saveExtras();openGarden();
   });
   focusTitle();
 };

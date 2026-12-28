@@ -11,10 +11,10 @@ for card in catalog.cards {
 
 var local = Progress()
 local.advance(0, now: 100)
-precondition(local.records["0"] == Record(stage: 1, due: 100))
-local.advance(0, now: 200)
+precondition(local.records["0"] == Record(stage: 1, due: 600100))
+local.advance(0, now: 600200)
 local.advance(0, now: 300)
-precondition(local.records["0"] == Record(stage: 2, due: 86400200))
+precondition(local.records["0"] == Record(stage: 2, due: 87000200))
 let q = Question(catalog.cards[0], pool: catalog.cards, mode: "review")
 var round = Usage(mode: "review")
 round.record(q, correct: true, elapsed: 70, last: false)
@@ -23,16 +23,16 @@ local.usage = [round]
 let sent = local
 round.record(q, correct: false, elapsed: 1, last: true)
 local.usage = [round]
-local.advance(0, now: 86400200)
+local.advance(0, now: 87000200)
 local.beds[0] = Bed(type: 0, planted: 120)
 let cloud = Cloud(records: ["0": Record(stage: 1, due: 200), "1": Record(stage: 2, due: 300)],
                   beds: sent.beds, usageAcknowledged: [round.id], streak: .init(current: 2))
 local.merge(cloud, sent: sent)
 precondition(local.beds[0] != nil && local.usage.count == 1)
-precondition(local.records["0"] == Record(stage: 3, due: 345600200))
+precondition(local.records["0"] == Record(stage: 3, due: 346200200))
 precondition(local.records["1"]?.stage == 2 && local.seeds == 4)
 let upload = Upload(local, browserKey: nil)
-precondition(upload.extras["awards"]?.count == 5)
+precondition(upload.extras.awards.count == 5)
 let encoded = try JSONEncoder().encode(upload)
 precondition(!encoded.isEmpty)
 let latest = local
@@ -75,3 +75,23 @@ let oldSave = try JSONDecoder().decode(Progress.self, from: Data("""
 {"records":{},"beds":[null,null,null,null,null,null,null,null],"usage":[],"streak":1}
 """.utf8))
 precondition(oldSave.shopState.shop == 0)
+
+precondition(catalog.cases.count == 4 && catalog.definitions.count == 4 && catalog.clues.count == 6)
+precondition(catalog.cards.first { $0.generic == "Doxycycline" }?.category == "Tetracycline antibiotic")
+precondition(!Usage(mode: "facts").advancesMastery && !Usage(mode: "boss").advancesMastery)
+precondition(QuestMode.relaxed.goal == 3)
+let config = ArenaConfig(villages: [10], count: 50)
+let deck = config.deck(catalog, progress: local)
+precondition(deck.count == 50 && deck.allSatisfy { $0.card.quest == 10 && $0.choices.contains($0.answer) })
+let mastered = Dictionary(uniqueKeysWithValues: catalog.cards.map { (String($0.id), Record(stage: 3, due: 10)) })
+var book = Guild()
+for day in ["2026-12-01","2026-12-01","2026-12-02"] {
+    book.bossWins.append(.init(id: UUID().uuidString, date: day, villages: [10], score: 0.9))
+    book.checkPass(10, cards: catalog.cards, records: mastered)
+    precondition(book.coins == (day == "2026-12-02" ? 25 : 0))
+}
+let savedBook = try JSONDecoder().decode(Guild.self, from: JSONEncoder().encode(book))
+precondition(savedBook == book)
+func saveName(_ id: String) -> String { "quest-" + Data(id.utf8).map { String(format:"%02x",$0) }.joined() + ".json" }
+let suffix = String(repeating: "a", count: 32)
+precondition(isPracticeSave(saveName("practice-" + suffix)) && !isPracticeSave(saveName(suffix)))

@@ -243,6 +243,11 @@ test('class requests issue separate logins and isolate student and parent data',
     const current=(await request('/progress',blank,one.token)).data;
     assert.equal(current.records[7].stage,2);
     assert.equal(current.adventure.shop,2);
+    const arrange=async(item,stamp)=>(await request('/progress',{...blank,
+      extras:{placed:[item],slotTimes:[stamp]}},one.token)).data.extras.placed[0];
+    assert.equal(await arrange('lantern',1),'lantern');
+    assert.equal(await arrange(null,2),null);
+    assert.equal(await arrange('lantern',1),null);
     assert.deepEqual((await request('/progress',blank,two.token)).data.records,{});
     assert.equal((await request('/heartbeat',{},one.token)).status,204);
     assert.equal((await request('/family',{action:'read'},one.token)).status,200);
@@ -268,6 +273,11 @@ test('class requests issue separate logins and isolate student and parent data',
     const loginFrom=message=>({username:message.text.match(/Username: ([^\n]+)/)[1],
       password:message.text.match(/Password: ([^\n]+)/)[1]});
     assert.ok(messages.every(message=>/^[a-z]{12}$/.test(loginFrom(message).password)));
+    for(const [i,portal] of [[1,'student'],[0,'parent'],[0,'teacher']]){
+      const denied=await request('/login',{...loginFrom(messages[i]),portal});
+      assert.equal(denied.status,403);
+      assert.equal(denied.data.token,undefined);
+    }
     const [studentA,parentA,studentB,parentB]=await Promise.all(messages.map(message=>request('/login',loginFrom(message))));
     assert.ok([studentA,parentA,studentB,parentB].every(login=>login.status===200));
     assert.equal(studentA.data.accountId,parentA.data.accountId);
@@ -378,6 +388,9 @@ test('class requests issue separate logins and isolate student and parent data',
     const teacherMail=JSON.parse(readFileSync(mailFile,'utf8').trim().split('\n').at(-1));
     assert.match(teacherMail.text,/Mira Q\./);
     assert.match(loginFrom(teacherMail).password,/^[a-z]{12}$/);
+    const blocked=await request('/login',{...loginFrom(teacherMail),portal:'student'});
+    assert.equal(blocked.status,403);
+    assert.equal(blocked.data.token,undefined);
     const teacher=await request('/login',loginFrom(teacherMail));
     assert.equal(teacher.data.role,'teacher');
     assert.equal((await family(teacher,'read')).status,403);
@@ -437,4 +450,29 @@ test('idle student sessions expire on the server',async()=>{
     await new Promise(resolve=>setTimeout(resolve,650));
     assert.equal((await request('/progress',{records:{},beds:Array(8).fill(null)},login.data.token)).status,401);
   }finally{child.kill();rmSync(directory,{recursive:true,force:true});}
+});
+
+test('student form rejects misrouted sessions before writing storage',async()=>{
+  const handler=html.slice(html.indexOf('form.onsubmit=async event=>',html.indexOf('function openAccount()')),html.indexOf("    document.querySelector('#show-request')"));
+  for(const role of ['teacher','parent']){
+    let revoked=false;
+    const form={querySelector:()=>({value:'fixture'})};
+    const context={form,document:{querySelector:()=>({})},browserKey:'',syncEndpoint:'',AbortSignal,
+      api:async(path,payload)=>{
+        assert.equal(payload.portal,'student');
+        return {ok:true,json:async()=>({role,token:'demo',accountId:'child'})};
+      },fetch:async(path,options)=>{revoked=options.method==='DELETE';},
+      sessionStorage:{setItem(){throw Error('unexpected storage write');}}};
+    vm.runInNewContext(handler,context);
+    await form.onsubmit({preventDefault(){}});
+    assert.ok(revoked);
+    assert.equal(context.accountId,undefined);
+  }
+});
+test('mixed practice and verified tetracycline entries stay consistent',()=>{
+  const data=vm.runInNewContext(source+'\n'+html.slice(html.indexOf('const quests = ['),html.indexOf("const key = 'apothecary-quest-v1'"))+'\n({drugs,clues})');
+  assert.equal(data.drugs.find(d=>d.generic==='Doxycycline').category,'Tetracycline antibiotic');
+  assert.equal(data.clues.find(c=>c[0]==='-cycline')[1],'Tetracycline antibiotic');
+  assert.match(html,/slice\(0,8\), 'facts', 'Mixed challenge'/);
+  assert.ok(html.includes('due:now+10*60000'));
 });

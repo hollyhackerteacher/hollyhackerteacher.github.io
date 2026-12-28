@@ -89,7 +89,7 @@ const rows = [
   [3,'Avelox|Vigamox','Moxifloxacin','Fluoroquinolone antibiotic'],
   [3,'Cipro','Ciprofloxacin','Fluoroquinolone antibiotic'],
   [3,'Levaquin','Levofloxacin','Fluoroquinolone antibiotic'],
-  [4,'Vibramycin','Doxycycline','Macrolide antibiotic'],
+  [4,'Vibramycin','Doxycycline','Tetracycline antibiotic'],
   [4,'Septra|Bactrim DS','Sulfamethoxazole / Trimethoprim','Sulfonamide antibiotic'],
   [4,'Macrobid|Macrodantin','Nitrofurantoin','Antibiotic'],
   [4,'Monurol','Fosfomycin','Antibiotic'],
@@ -141,7 +141,7 @@ const notes = {
 const clues = [
   ['-cillin','Penicillin antibiotic','Amoxicillin, ampicillin'],
   ['cef-, ceph-','Cephalosporin antibiotic','Cephalexin, ceftriaxone'],
-  ['-cycline','Macrolide antibiotic','Doxycycline, minocycline'],
+  ['-cycline','Tetracycline antibiotic','Doxycycline, minocycline'],
   ['-oxacin','Quinolone antibiotic','Ciprofloxacin, levofloxacin'],
   ['-vir','Antiviral','Acyclovir, oseltamivir'],
   ['-azole','Antifungal','Fluconazole, ketoconazole']
@@ -266,7 +266,7 @@ function home() {
     <section class="panel"><div class="row spread"><div><h2>Guild progress</h2><p class="muted">${mastered()} of ${drugs.length} drugs mastered · ${waiting} due for review</p><p>${earnedSeeds()} total seeds earned · ${availableSeeds()} available</p></div>
     <div class="row"><button id="garden">🌱 Homestead garden</button><button class="primary" id="review" ${waiting ? '' : 'disabled'}>Review due drugs</button><button id="mixed">Mixed challenge</button><button id="definitions">Explain in your own words</button><button id="cases">Pharmacy cases</button><button class="primary" id="boss">Boss test with Sarah</button>${childPreview||teacherDemoView||practiceSession?'':'<button id="share-teacher">Share progress with a teacher</button>'}</div></div>
     <progress value="${mastered()}" max="${drugs.length}" aria-label="Drugs mastered"></progress>
-    <p class="muted">Match a brand and generic name in separate rounds. Match them again at least 24 hours later to earn mastery.</p>
+    <p class="muted">Review a first correct answer after 10 minutes. Match them again at least 24 hours later to earn mastery.</p>
     ${storageOK ? '' : '<p role="status">This browser could not save progress. You can still play in this tab.</p>'}</section>
     <footer>Course-packet practice · <a href="?parent">Parent portal</a> · <a href="?teacher">Teacher portal</a> · <a href="guide.html">Student and parent guide</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;
   rank();
@@ -277,7 +277,7 @@ function home() {
   document.querySelector('#cases').onclick = () => start(pharmacyCases,'cases','Pharmacy cases');
   document.querySelector('#mixed').onclick = () => start(mix(drugs).slice(0,8), 'facts', 'Mixed challenge');
   document.querySelector('#garden').onclick = openGarden;
-  document.querySelector('#share-teacher')?.addEventListener('click',openTeacherSharing);
+  document.querySelector('#share-teacher')?.addEventListener('click',()=>openTeacherSharing());
   document.querySelector('#mentor-shortcut').onclick = mentorDesk;
   mountWorld();
   if(window.QuestAdventure)QuestAdventure.mount();
@@ -329,7 +329,7 @@ function makeQuestion(drug, index, kind=mode) {
   const brand = brands[Math.floor(Math.random() * brands.length)];
   if (kind === 'facts') {
     if (form && form!=='See teacher sheet' && (index + round.factOffset) % 2 === 1) {
-      return {prompt:'Which dosage forms are listed for '+brand+'?',correct:[form],pool:drugs.map(d=>d.form).filter(Boolean)};
+      return {prompt:'Which dosage forms are listed for '+brand+'?',correct:[form],pool:drugs.map(d=>d.form).filter(f=>f && f!=='See teacher sheet')};
     }
     return {prompt:'What drug class does '+brand+' belong to?',correct:[category],pool:drugs.map(d=>d.category)};
   }
@@ -412,7 +412,7 @@ function showDefinition() {
 function advance(id) {
   const now = Date.now();
   const existing = records[id];
-  if (!existing?.stage) records[id] = {stage:1,due:now};
+  if (!existing?.stage) records[id] = {stage:1,due:now+10*60000};
   else if (existing.due <= now) {
     const step = Math.min(3,existing.stage+1);
     records[id] = {stage:step,due:now+(step===2 ? day : 3*day)};
@@ -764,11 +764,21 @@ async function syncProgress() {
   try {
     const response = await api('/progress',{adventure:window.QuestAdventure?.save(),records,beds:sentBeds,extras,activity:sentActivity,usage:sentUsage,browserKey:sentBrowser});
     if (sessionToken!==sentToken || browserKey!==sentBrowser) return;
-    if (response.status===401) {
+    if (response.status===401 || response.status===403) {
+      clearTimeout(syncRetryTimer);
+      clearTimeout(syncTimer);
+      pendingSync=false;
+      if(teacherDemoView){
+        sessionStorage.removeItem('apothecary-teacher-session');
+        sessionStorage.removeItem('apothecary-teacher-demo');
+        sessionToken='';
+        location.replace('?teacher');
+        return;
+      }
       setSession('');
       accountId='';
       try{sessionStorage.removeItem('apothecary-account');
-        sessionStorage.setItem('apothecary-signin-message','Your session expired. Sign in to sync saved progress.');}catch{}
+        sessionStorage.setItem('apothecary-signin-message',response.status===403?'This login cannot save student progress. Use the correct portal.':'Your session expired. Sign in to sync saved progress.');}catch{}
       location.reload();
       return;
     }
@@ -857,9 +867,14 @@ function openAccount() {
       submit.disabled=true;
       status.textContent='Signing in…';
       try {
-        const response=await api('/login',{username:form.querySelector('#username').value,password:form.querySelector('#password').value,browserKey});
+        const response=await api('/login',{portal:'student',username:form.querySelector('#username').value,password:form.querySelector('#password').value,browserKey});
         const data=await response.json();
         if (!response.ok) {status.textContent=data.error || 'Sign-in failed.';return;}
+        if (data.role && data.role!=='student') {
+          await fetch(syncEndpoint+'/login',{method:'DELETE',headers:{Authorization:'Bearer '+data.token},signal:AbortSignal.timeout(5000)}).catch(()=>{});
+          status.textContent='Use the parent or teacher portal for this account.';
+          return;
+        }
         if (data.browserKey) rememberBrowser(data.browserKey);
         accountId=data.accountId;
         sessionStorage.setItem('apothecary-account',accountId);
@@ -888,6 +903,7 @@ function openRequestAccess(){
       <div class="panel"><h3>Privacy and project agreement</h3>
         <p>Apothecary Quest is a fun side project Anna’s dad made to help her study. I’m happy to share it with classmates it might help. It may disappear at any time and is not a reliable study or medical reference.</p>
         <p>Please use only a first name or alias. The form collects the student and parent email addresses to send separate logins. The game saves study progress and usage, cycles practice based on demonstrated mastery, and gives the linked parent a dashboard showing only that student’s activity. A teacher sees progress only if the student chooses to share it.</p>
+        <p>This browser keeps study progress after logout and uses tab storage for sign-in. Practice and child preview do not keep a local progress save. Use a separate browser profile on shared devices.</p>
         <p>Read the <a href="privacy.html" target="_blank" rel="noopener">full privacy notice</a>. Questions, feature requests, or data removal: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a>.</p>
         <label class="check-row"><input name="agreed" type="checkbox" required> I agree to the privacy notice and understand this is an informal side project.</label></div>
       <button class="primary">Submit request</button>
@@ -947,12 +963,24 @@ if (syncEndpoint && !parentView && !teacherView) {
 let stopWorld = () => {};
 
 let parentToken='';
+function setParentToken(value){
+  parentToken=value;
+  try{
+    if(value)sessionStorage.setItem('apothecary-parent-session',value);
+    else sessionStorage.removeItem('apothecary-parent-session');
+  }catch{}
+}
 async function parentRequest(path,method,payload) {
+  const sent=parentToken;
   const headers={};
   if (parentToken) headers.Authorization='Bearer '+parentToken;
   if (payload) headers['Content-Type']='application/json';
   const response=await fetch(syncEndpoint+path,{method,headers,body:payload ? JSON.stringify(payload) : undefined,signal:AbortSignal.timeout(12000)});
   if (!response.ok) {
+    if(sent && sent===parentToken && (response.status===401 || (path==='/report' && response.status===403))){
+      setParentToken('');
+      parentLogin('Please sign in again.');
+    }
     const result=await response.json().catch(()=>({}));
     throw new Error(result.error || 'The reporting service is unavailable.');
   }
@@ -962,7 +990,7 @@ function parentLogin(message='') {
   document.querySelector('#rank').textContent='Parent portal';
   main.innerHTML=`<a href="./">Return to game</a><section class="panel"><h2>Parent sign-in</h2>
     <form id="parent-form" class="answers">
-      <label for="parent-user">Username<input id="parent-user" autocomplete="username" value="parent" required></label>
+      <label for="parent-user">Username<input id="parent-user" autocomplete="username" autocapitalize="none" required></label>
       <label for="parent-pass">Password<input id="parent-pass" type="password" autocomplete="current-password" required></label>
       <div><button class="primary">Sign in</button></div>
     </form><p id="parent-status" role="status">${esc(message)}</p><p>Need a login? <a href="./">Request a new user from the game sign-in page</a>.</p><p><a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></p></section>`;
@@ -974,12 +1002,13 @@ function parentLogin(message='') {
     submit.disabled=true;
     status.textContent='Signing in…';
     try {
-      const result=await parentRequest('/login','POST',{username:form.querySelector('#parent-user').value,password:form.querySelector('#parent-pass').value});
-      parentToken=result.token;
+      const result=await parentRequest('/login','POST',{portal:'parent',username:form.querySelector('#parent-user').value,password:form.querySelector('#parent-pass').value});
+      if(result.role!=='parent') throw Error('Use a parent login.');
+      setParentToken(result.token);
       heartbeat(parentToken);
       await loadParentReport();
     } catch (error) {
-      parentToken='';
+      setParentToken('');
       status.textContent=error.message;
     } finally {submit.disabled=false;}
   };
@@ -1226,13 +1255,17 @@ async function loadParentReport() {
   document.querySelector('#parent-email-save').onclick=async()=>{const button=document.querySelector('#parent-email-save'),input=document.querySelector('#parent-daily-email'),time=document.querySelector('#parent-daily-time'),status=document.querySelector('#parent-email-status');if(!time.checkValidity()){time.reportValidity();return;}button.disabled=true;try{const saved=await parentRequest('/parent-email-preference','POST',{enabled:input.checked,time:time.value});status.textContent=saved.dailyEmail?`Daily reports are on for ${saved.dailyEmailTime} Mountain time.`:'Daily reports are off.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
   document.querySelector('#report-logout').onclick=async()=>{
     const request=parentRequest('/login','DELETE').catch(()=>{});
-    parentToken='';
+    setParentToken('');
     parentLogin('Logged out.');
     await request;
   };
   focusTitle();
 }
-if (parentView && !childPreview) parentLogin();
+if(parentView && !childPreview){
+  try{parentToken=sessionStorage.getItem('apothecary-parent-session')||'';}catch{}
+  if(parentToken)loadParentReport().catch(error=>parentLogin(error.message));
+  else parentLogin();
+}
 if(parentView && !childPreview)setInterval(()=>heartbeat(parentToken),60000);
 ;(() => {
   if (parentView) return;
@@ -1468,8 +1501,8 @@ if(parentView && !childPreview)setInterval(()=>heartbeat(parentToken),60000);
 
 </script>
 <script src="./map.js"></script>
-<script src="./adventure.js"></script>
-<script src="./expansion.js?v=streak-20261218"></script>
-<script src="./teacher.js"></script>
+<script src="./adventure.js?v=guild-2"></script>
+<script src="./expansion.js?v=guild-2"></script>
+<script src="./teacher.js?v=guild-2"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { createHash, randomFillSync } from 'node:crypto';
+import { createHash, randomFillSync, scryptSync } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -228,6 +228,28 @@ test('class requests issue separate logins and isolate student and parent data',
       catch{await new Promise(resolve=>setTimeout(resolve,75));}
     }
     assert.ok(ready);
+    const tester={username:'testplayer',password:'fixture-only'};
+    assert.equal((await request('/login',tester)).status,401);
+    const salt='ab'.repeat(16);
+    writeFileSync(join(directory,'practice-login.json'),JSON.stringify({salt,
+      hash:scryptSync(tester.password,Buffer.from(salt,'hex'),32).toString('hex')}));
+    assert.equal((await request('/login',{...tester,password:'bad'})).status,401);
+    const one=(await request('/login',tester)).data;
+    const two=(await request('/login',tester)).data;
+    assert.match(one.accountId,/^practice-/);
+    assert.notEqual(one.accountId,two.accountId);
+    const blank={records:{},beds:[]};
+    await request('/progress',{records:{7:{stage:2,due:0}},beds:[],adventure:{shop:2}},one.token);
+    const current=(await request('/progress',blank,one.token)).data;
+    assert.equal(current.records[7].stage,2);
+    assert.equal(current.adventure.shop,2);
+    assert.deepEqual((await request('/progress',blank,two.token)).data.records,{});
+    assert.equal((await request('/heartbeat',{},one.token)).status,204);
+    assert.equal((await request('/family',{action:'read'},one.token)).status,200);
+    for(const path of ['/family','/share-teacher','/report','/student-shares'])
+      assert.equal((await request(path,{action:'subscribe'},one.token)).status,403);
+    for(const path of ['students/'+one.accountId+'.json','usage.json','accounts.json'])
+      assert.throws(()=>readFileSync(join(directory,path)),{code:'ENOENT'});
     const newOrigin=await fetch('http://127.0.0.1:'+port+'/login',{method:'OPTIONS',
       headers:{Origin:'https://apothecaryquest.fireboltservices.com','Access-Control-Request-Method':'POST'}});
     assert.equal(newOrigin.status,204);

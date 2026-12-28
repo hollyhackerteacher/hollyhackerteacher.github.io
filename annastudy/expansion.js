@@ -69,7 +69,7 @@ rank=function(){
   const title=n>=200?'Master Apothecary':n>=140?'Guild Alchemist':n>=80?'Potion Keeper':n>=30?'Dispensary Scout':'Apprentice';
   document.querySelector('#rank').textContent='Level '+level+' · '+title;
 };
-const localDate=()=>new Date().toLocaleDateString('en-CA');
+const localDate=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Denver'});
 function dailyTarget(){
   return teacherSets.length ? teacherSets.map((_,i)=>10+i).sort((a,b)=>villageMastery(a)-villageMastery(b))[0] : 0;
 }

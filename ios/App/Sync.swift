@@ -33,6 +33,8 @@ private struct Session: Codable {
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw Failure.storage }
     }
 
+    var practice: Bool { accountId.hasPrefix("practice-") }
+
     var file: URL {
         let key = Data(accountId.utf8).map { String(format: "%02x", $0) }.joined()
         return URL.applicationSupportDirectory.appendingPathComponent("quest-\(key).json")
@@ -133,7 +135,7 @@ final class Store: ObservableObject, Identifiable {
     }
 
     func enableAlerts() async {
-        guard var user = session, !isParent else { return }
+        guard var user = session, !isParent, !user.practice else { return }
         do {
             let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             guard session?.token == user.token else { return }
@@ -197,8 +199,21 @@ final class Store: ObservableObject, Identifiable {
         self.family = family
     }
 
+    var practice: Bool { session?.practice == true }
+
     init() {
+        // Delete only the hex-encoded practice namespace used by build 1.
+        let dir = URL.applicationSupportDirectory
+        if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            for url in files where isPracticeSave(url.lastPathComponent) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
         if let saved = Session.load() {
+            if saved.practice {
+                SecItemDelete(Session.query as CFDictionary)
+                return
+            }
             do { try activate(saved) }
             catch { status = "Could not open your saved progress. Check device storage." }
         }
@@ -208,6 +223,12 @@ final class Store: ObservableObject, Identifiable {
         if user.role == "parent" {
             session = user
             status = "Loading report…"
+            return
+        }
+        if user.practice {
+            progress = Progress()
+            session = user
+            status = "Practice session"
             return
         }
         let file = user.file
@@ -235,7 +256,7 @@ final class Store: ObservableObject, Identifiable {
                 status = "Use a parent or student login. Teachers can use the website."
                 return
             }
-            try user.store()
+            if !user.practice { try user.store() }
             try activate(user)
         } catch Failure.expired { status = "Check your username and password." }
         catch Failure.storage { status = "Could not save your session in Keychain." }
@@ -261,14 +282,50 @@ final class Store: ObservableObject, Identifiable {
     }
 
     func answer(_ question: Question, correct: Bool, event: Usage) {
-        if correct && event.mode != "facts" { progress.advance(question.card.id) }
+        if correct && event.advancesMastery { progress.advance(question.card.id) }
         recordRound(event)
+    }
+
+    func editGuild(_ action: (inout Guild) -> Void) {
+        guard !isPreview else { return }
+        var guild = progress.guild
+        action(&guild)
+        progress.extras = guild
+        changed()
+    }
+
+    func finishRound(_ event: Usage, pool: [Card], village: Int?) {
+        guard !isPreview, event.completed, event.answers > 0 else { return }
+        let score = Double(event.answers - event.missed.count) / Double(event.answers)
+        let day = Guild.date
+        var guild = progress.guild
+        if let config = event.config, score >= 0.9 {
+            guild.bossWins.append(.init(id: event.id, date: day, villages: config.villages, score: score))
+            guild.credit("boss-" + day, 10)
+        }
+        if let village, event.mode == "names", score >= 0.7 {
+            guild.credit("daily-\(day)-\(village)", 8)
+        }
+        for id in 10...15 { guild.checkPass(id, cards: pool, records: progress.records) }
+        progress.extras = guild
+        changed()
+    }
+
+    func teacherRequest(_ path: String, fields: [String:String] = [:]) async throws -> Data {
+        guard let user = session, !isParent, !user.practice, !isPreview else { throw Failure.unavailable }
+        let data = try await request(path, body: JSONEncoder().encode(fields), session: user)
+        guard session?.token == user.token else { throw Failure.expired }
+        return data
     }
 
     func recordRound(_ event: Usage) {
         guard !isPreview else { return }
         progress.usage.removeAll { $0.id == event.id }
         progress.usage.append(event)
+        var guild = progress.guild
+        guild.creditStars(progress.records)
+        if event.mode == "flashcards" || event.completed { guild.train() }
+        progress.extras = guild
         changed()
     }
 
@@ -293,7 +350,7 @@ final class Store: ObservableObject, Identifiable {
     }
 
     private func save() {
-        guard let session else { return }
+        guard let session, !session.practice else { return }
         do {
             try JSONEncoder().encode(progress).write(to: session.file, options: [.atomic, .completeFileProtection])
             diskError = false
@@ -324,7 +381,7 @@ final class Store: ObservableObject, Identifiable {
                 family = cloud.family
                 save()
                 if !cloud.usageAcknowledged.isEmpty && !progress.usage.isEmpty { dirty = true }
-                status = progress.usage.isEmpty ? "Progress synced" : "Answers waiting to sync"
+                status = user.practice ? "Practice · Resets on sign-in" : progress.usage.isEmpty ? "Progress synced" : "Answers waiting to sync"
             } catch Failure.expired {
                 guard session?.token == user.token else { return }
                 logout()

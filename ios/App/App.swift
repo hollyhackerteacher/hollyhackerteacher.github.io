@@ -120,7 +120,10 @@ struct Account: View {
                         if !store.status.isEmpty { Text(store.status).font(.callout) }
                     }
                 }
-                if store.signedIn && !store.isParent {
+                if store.signedIn && !store.isParent && !store.practice {
+                    Section("Study reports") {
+                        NavigationLink("Share with a teacher") { TeacherSharing() }
+                    }
                     Section("Optional alerts") {
                         NavigationLink("Study reminders") { AlertPreferences() }
                     }

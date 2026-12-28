@@ -268,6 +268,11 @@ test('class requests issue separate logins and isolate student and parent data',
     const loginFrom=message=>({username:message.text.match(/Username: ([^\n]+)/)[1],
       password:message.text.match(/Password: ([^\n]+)/)[1]});
     assert.ok(messages.every(message=>/^[a-z]{12}$/.test(loginFrom(message).password)));
+    for(const [i,portal] of [[1,'student'],[0,'parent'],[0,'teacher']]){
+      const denied=await request('/login',{...loginFrom(messages[i]),portal});
+      assert.equal(denied.status,403);
+      assert.equal(denied.data.token,undefined);
+    }
     const [studentA,parentA,studentB,parentB]=await Promise.all(messages.map(message=>request('/login',loginFrom(message))));
     assert.ok([studentA,parentA,studentB,parentB].every(login=>login.status===200));
     assert.equal(studentA.data.accountId,parentA.data.accountId);

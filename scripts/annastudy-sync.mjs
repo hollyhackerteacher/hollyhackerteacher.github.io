@@ -478,6 +478,8 @@ createServer(async (req,res) => {
       failed.delete(ip);
       const token = randomBytes(32).toString('base64url');
       const role=registered?.role || (username==='parent'?'parent':'student');
+      if(login.portal && login.portal!==role)
+        return send(403,{error:'Use the '+role+' sign-in page for this account.'});
       const studentId=practice ? 'practice-'+randomBytes(16).toString('hex') : registered?.studentId || 'anna';
       const newSession={expiry:now+expiresIn,lastSeen:now,username,role,studentId};
       if(practice){

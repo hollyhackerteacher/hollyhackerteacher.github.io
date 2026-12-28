@@ -9,11 +9,13 @@ const end = html.indexOf("const key = 'apothecary-quest-v1'", start);
 assert(start >= 0 && end > start, 'Study data boundaries changed');
 
 // Evaluate only the trusted repository's data declarations at build time.
-const catalog = runInNewContext(await source('teacher-data.js') + '\n' + html.slice(start, end) + `
+const prompts = html.slice(html.indexOf('const definitions = ['),html.indexOf('function makeQuestion('));
+const catalog = runInNewContext(await source('teacher-data.js') + '\n' + html.slice(start, end) + prompts + `
   ({
+    definitions, cases: pharmacyCases, clues,
     regions: quests.map(([name, icon, story], id) => ({id, name, icon, story})),
-    cards: drugs.map(({id, quest, brands, generic, category, form}) =>
-      ({id, quest, brands, generic, category, form}))
+    cards: drugs.map(({id, quest, brands, generic, category, form, section}) =>
+      ({id, quest, brands, generic, category, form, section}))
   })`, {}, {timeout: 2000});
 
 assert.equal(catalog.cards.length, 280);

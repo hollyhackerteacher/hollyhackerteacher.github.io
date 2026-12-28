@@ -1,6 +1,18 @@
 import Foundation
 
+func isPracticeSave(_ name: String) -> Bool {
+    let prefix = "quest-" + Data("practice-".utf8).map { String(format: "%02x", $0) }.joined()
+    return name.hasPrefix(prefix) && name.hasSuffix(".json") && name.count == prefix.count + 64 + 5
+}
+
 struct Catalog: Decodable {
+    struct Prompt: Decodable {
+        let prompt: String
+        let correct, pool, concepts: [String]?
+        let explanation, example: String?
+    }
+    let definitions, cases: [Prompt]
+    let clues: [[String]]
     let regions: [Region]
     let cards: [Card]
 }
@@ -14,6 +26,8 @@ struct Card: Decodable, Identifiable {
     let id, quest: Int
     let brands: [String]
     let generic, category, form: String
+    let section: String?
+    var usableForm: Bool { !form.isEmpty && form != "See teacher sheet" }
 }
 
 struct Question {
@@ -24,6 +38,21 @@ struct Question {
     init(_ card: Card, pool: [Card], mode: String) {
         self.card = card
         let brand = card.brands.randomElement() ?? card.brands[0]
+        if mode == "form" && card.usableForm {
+            prompt = "Which dosage forms are listed for \(brand)?"
+            answer = card.form
+            let excluded = Set(pool.filter { $0.brands.contains(brand) }.map(\.form))
+            let forms = Set(pool.filter(\.usableForm).map(\.form)).subtracting(excluded)
+            choices = ([card.form] + forms.shuffled().prefix(3)).shuffled()
+            return
+        }
+        if mode == "brand" {
+            prompt = "Which brand matches \(card.generic)?"
+            answer = brand
+            let excluded = Set(pool.filter { $0.generic.lowercased() == card.generic.lowercased() }.flatMap(\.brands))
+            choices = ([brand] + Set(pool.flatMap(\.brands)).subtracting(excluded).shuffled().prefix(3)).shuffled()
+            return
+        }
         let facts = mode == "facts"
         prompt = facts ? "Which class includes \(brand)?" : "Which generic name matches \(brand)?"
         let key: KeyPath<Card, String> = facts ? \.category : \.generic
@@ -60,6 +89,8 @@ struct Usage: Codable {
     var seconds = 0
     var completed = false
     var missed: [Miss] = []
+    var config: ArenaConfig?
+    var advancesMastery: Bool { mode != "facts" && mode != "boss" }
 
     mutating func record(_ q: Question, correct: Bool, elapsed: Double, last: Bool) {
         finished = milliseconds()
@@ -76,6 +107,7 @@ struct Usage: Codable {
 }
 
 struct Cloud: Decodable {
+    var extras: Guild? = nil
     var family: Family? = nil
     var adventure: Adventure? = nil
     struct Streak: Decodable { let current: Int; var best: Int? = nil }
@@ -92,6 +124,8 @@ struct Progress: Codable {
     var streak = 0
     var bestStreak: Int?
     var adventure: Adventure?
+    var extras: Guild?
+    var guild: Guild { extras ?? Guild() }
     var shopState: Adventure { adventure ?? Adventure() }
 
     var seeds: Int {
@@ -104,7 +138,7 @@ struct Progress: Codable {
     mutating func advance(_ id: Int, now: Int = milliseconds()) {
         let key = String(id)
         guard let old = records[key] else {
-            records[key] = Record(stage: 1, due: now)
+            records[key] = Record(stage: 1, due: now + 600_000)
             return
         }
         guard old.due <= now else { return }
@@ -118,6 +152,10 @@ struct Progress: Codable {
         }
         for i in beds.indices where beds[i] == sent.beds[i] {
             beds[i] = cloud.beds[i]
+        }
+        if var remote = cloud.extras {
+            if guild != sent.guild { remote.keepEdits(guild, since: sent.guild) }
+            extras = remote
         }
         streak = cloud.streak.current
         bestStreak = max(bestStreak ?? 0, cloud.streak.best ?? streak)
@@ -135,13 +173,13 @@ struct Progress: Codable {
 }
 
 struct Upload: Encodable {
-    struct Award: Encodable { let id: String; let coins: Int }
+
     let records: [String: Record]
     let beds: [Bed?]
     let usage: [Usage]
     let browserKey: String?
     let adventure: Adventure?
-    let extras: [String: [Award]]
+    let extras: Guild
 
     init(_ progress: Progress, browserKey: String?) {
         records = progress.records
@@ -149,9 +187,94 @@ struct Upload: Encodable {
         beds = progress.beds
         usage = Array(progress.usage.prefix(15))
         self.browserKey = browserKey
-        extras = ["awards": progress.records.flatMap { id, record in
+        var book = progress.guild
+        book.creditStars(progress.records)
+        extras = book
+    }
+}
+
+struct ArenaConfig: Codable {
+    var villages: [Int]
+    var count = 10
+    var difficulty = "standard"
+    var selection = "mixed"
+
+    func deck(_ catalog: Catalog, progress: Progress) -> [Question] {
+        var pool = catalog.cards.filter { villages.contains($0.id < 36 ? 0 : $0.quest) }.shuffled()
+        guard !pool.isEmpty else { return [] }
+        if selection == "weak" { pool.sort { progress.stage($0) < progress.stage($1) } }
+        if selection == "assessment" { pool.sort { progress.stage($0) > progress.stage($1) } }
+        return (0..<count).map { i in
+            let kind = difficulty == "easy" ? "names" : difficulty == "hard" && i % 2 == 0 ? "facts" : i % 3 == 2 ? (i % 2 == 0 ? "form" : "facts") : (i % 2 == 1 ? "brand" : "names")
+            let card = pool[i % pool.count]
+            return Question(card, pool: catalog.cards, mode: kind == "form" && !card.usableForm ? "facts" : kind)
+        }.shuffled()
+    }
+}
+
+struct Guild: Codable, Equatable {
+    struct Award: Codable, Equatable { let id: String; let coins: Int }
+    struct Purchase: Codable, Equatable { let id, item: String }
+    struct Win: Codable, Equatable { let id, date: String; let villages: [Int]; let score: Double }
+    var awards: [Award] = []
+    var purchases: [Purchase] = []
+    var bossWins: [Win] = []
+    var placed = Array<String?>(repeating: nil, count: 9)
+    var passed: [Int] = []
+    var costumeChoices: [String:String] = [:]
+    var equippedCostume = "", equippedCompanion = ""
+    var companionXp: [String:Int] = [:], companionDaily: [String:Int] = [:]
+    static let prices = ["lantern":8,"fountain":18,"cottage":24,"tree":16,"path":5,"greenhouse":30]
+    static let companions = ["dragon","fox","owl"]
+    static var date: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier:"en_US_POSIX")
+        f.timeZone = TimeZone(identifier:"America/Denver")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+    var coins: Int {
+        max(0, awards.reduce(0) { $0 + $1.coins } - purchases.reduce(0) { $0 + (Self.prices[$1.item] ?? 0) })
+    }
+    mutating func credit(_ id: String, _ coins: Int) {
+        if !awards.contains(where: { $0.id == id }) { awards.append(Award(id: id, coins: coins)) }
+    }
+    mutating func creditStars(_ records: [String:Record]) {
+        var seen = Set(awards.map { $0.id })
+        let earned = records.flatMap { id, record in
             (1...record.stage).map { Award(id: "mastery-\(id)-\($0)", coins: $0 == 3 ? 5 : 2) }
-        }]
+        }
+        awards += earned.filter { seen.insert($0.id).inserted }
+    }
+    mutating func keepEdits(_ local: Guild, since sent: Guild) {
+        for a in local.awards { credit(a.id,a.coins) }
+        for p in local.purchases where !purchases.contains(where: { $0.id == p.id }) { purchases.append(p) }
+        for w in local.bossWins where !bossWins.contains(where: { $0.id == w.id }) { bossWins.append(w) }
+        for id in local.passed where !passed.contains(id) { passed.append(id) }
+        costumeChoices.merge(local.costumeChoices) { first,_ in first }
+        if local.equippedCostume != sent.equippedCostume { equippedCostume = local.equippedCostume }
+        if local.equippedCompanion != sent.equippedCompanion { equippedCompanion = local.equippedCompanion }
+        for i in placed.indices where local.placed[i] != sent.placed[i] { placed[i] = local.placed[i] }
+        companionXp.merge(local.companionXp, uniquingKeysWith: max)
+        companionDaily.merge(local.companionDaily, uniquingKeysWith: max)
+    }
+    mutating func train() {
+        guard !equippedCompanion.isEmpty else { return }
+        let key = Self.date + "-" + equippedCompanion
+        if companionDaily[key,default:0] < 20 {
+            companionDaily[key,default:0] += 1
+            companionXp[equippedCompanion,default:0] += 1
+        }
+    }
+    func wins(_ id: Int) -> Int {
+        Set(bossWins.filter { $0.villages == [id] && $0.score >= 0.9 }.map(\.date)).count
+    }
+    mutating func checkPass(_ id: Int, cards: [Card], records: [String:Record]) {
+        guard id >= 10, !passed.contains(id), wins(id) >= 2 else { return }
+        let group = cards.filter { $0.quest == id }
+        guard !group.isEmpty, group.filter({ records[String($0.id)]?.stage == 3 }).count * 10 >= group.count * 9 else { return }
+        passed.append(id)
+        credit("pass-\(id)",25)
     }
 }
 
@@ -210,9 +333,9 @@ enum QuestMode: Int, CaseIterable, Identifiable {
     var title: String { ["⏳ Speed Round", "🎴 Memory Match", "⚗️ Potion Rush", "⚔️ Dungeon Run", "📖 Relaxed Study", "🔮 Daily Mystery"][id] }
     var hint: String {
         ["Beat your best in 45 seconds", "Find four brand and generic pairs", "Gather ingredients and brew an order",
-         "Defeat two guards and a boss", "Six cards at your own pace", "Four hits for today’s relic"][id]
+         "Defeat two guards and a boss", "Get three of six at your own pace", "Four hits for today’s relic"][id]
     }
-    var goal: Int { [1, 4, 3, 6, 0, 4][id] }
+    var goal: Int { [1, 4, 3, 6, 3, 4][id] }
     var count: Int { [10, 4, 8, 10, 6, 6][id] }
 
     func deck(_ catalog: Catalog, day: Int) -> [Card] {
@@ -247,7 +370,10 @@ struct Adventure: Codable {
     static let effects = ["The lost map glows!", "A floating light guides the caravan!", "The harbor fills with music!"]
     static let halls = ["Moss crypt", "Ember peak", "Tidal vault"]
     static let foes = [["🐌","🕷️","🐍"],["🦇","🦂","🐲"],["🦀","🪼","🐙"]]
-    static var today: Int { milliseconds() / 86_400_000 }
+    static var today: Int {
+        let offset = TimeZone(identifier: "America/Denver")!.secondsFromGMT()
+        return (milliseconds() + offset * 1000) / 86_400_000
+    }
 
     var shop = 0, speed = 0, daily = 0
     var pets = 0, recipes = 0, vaults = 0, medals = 0, decor = 0

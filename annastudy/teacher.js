@@ -78,7 +78,7 @@ function teacherLogin(message=''){
     const status=document.querySelector('#teacher-status');status.textContent='Signing in…';
     try{
       const response=await fetch(syncEndpoint+'/login',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({username:form.querySelector('#teacher-user').value,password:form.querySelector('#teacher-pass').value}),
+        body:JSON.stringify({portal:'teacher',username:form.querySelector('#teacher-user').value,password:form.querySelector('#teacher-pass').value}),
         signal:AbortSignal.timeout(12000)});
       const result=await response.json();
       if(!response.ok)throw Error(result.error||'Sign-in failed.');

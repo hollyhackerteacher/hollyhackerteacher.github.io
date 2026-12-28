@@ -30,7 +30,7 @@ struct World: View {
                     NavigationLink("Grand Arena", destination: Arena(catalog: catalog))
                     NavigationLink("Study library", destination: StudyLibrary(catalog: catalog))
                     NavigationLink("Enchanted garden & coin shop", destination: EnchantedGarden(catalog: catalog))
-                    NavigationLink("Wardrobe & companions", destination: Wardrobe(catalog: catalog))
+                    NavigationLink("Battle gear & wardrobe", destination: Wardrobe(catalog: catalog))
                 }
                 Section("Today") {
                     SyncStatus()
@@ -113,7 +113,75 @@ struct Village: View {
     }
 }
 
+private struct BattleScene: View {
+    let duel: Duel
+    let resolved: Bool
+    @EnvironmentObject private var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var fired = false
+    private let enemies = ["🐍", "🦂", "🐲", "👻"]
+    private let names = ["Bog viper", "Stinger", "Wyrm", "Wisp"]
+    private var landed: Bool { duel.damage > 0 }
+    private var wave: Int { duel.wins + (resolved && duel.health == 0 ? 0 : 1) }
+    private var guardLimit: Int { store.progress.guild.owns(.ward) ? 4 : 3 }
+    private var shield: Int {
+        let remaining = guardLimit - duel.wounds
+        return !resolved && remaining == 0 ? guardLimit : remaining
+    }
+    private var hp: Int { !resolved && duel.health == 0 ? 30 : duel.health }
+    private var message: String {
+        if !resolved { return duel.combo > 0 ? "Keep the combo going!" : "Answer correctly to cast a spell" }
+        if !landed { return shield == 0 ? "Guard broken! Enemy heals · Regroup" : "Miss! Counterattack · −1 guard" }
+        return (hp == 0 ? "Vanquished" : "Hit") + " · \(duel.damage) damage"
+    }
+    var body: some View {
+        let enemy = (wave - 1) % enemies.count
+        let book = store.progress.guild
+        let pet = ["dragon":"🐉", "fox":"🦊", "owl":"🦉"][book.equippedCompanion] ?? ""
+        VStack(spacing: 6) {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("Guard \(shield)/\(guardLimit)")
+                    ProgressView(value: Double(shield), total: Double(guardLimit)).tint(.mint)
+                }
+                VStack(alignment: .trailing) {
+                    Text("\(names[enemy]) \(hp)/30")
+                    ProgressView(value: Double(hp), total: 30).tint(.pink)
+                }
+            }
+            HStack {
+                Text(pet + "🧙" + (book.owns(.ember) ? "🔥" : "🪄"))
+                    .font(.system(size: 29)).minimumScaleFactor(0.5).lineLimit(1)
+                    .frame(maxWidth: .infinity).accessibilityHidden(true)
+                Text("Wave \(wave)\nCombo ×\(duel.combo)").multilineTextAlignment(.center).foregroundColor(.yellow)
+                Text(hp == 0 ? "💥" : enemies[enemy]).font(.system(size: 43))
+                    .frame(maxWidth: .infinity).accessibilityHidden(true)
+            }
+            .overlay {
+                if resolved && !reduced {
+                    GeometryReader { box in
+                        Image(systemName: "sparkle").font(.title).foregroundColor(landed ? .yellow : .pink)
+                            .position(x: box.size.width * (fired == landed ? 0.8 : 0.2), y: box.size.height / 2)
+                            .opacity(fired ? 0 : 1)
+                            .onAppear {
+                                fired = false
+                                withAnimation(.easeIn(duration: 0.46)) { fired = true }
+                            }
+                    }.accessibilityHidden(true)
+                }
+            }
+            Text(message).foregroundColor(.yellow)
+        }.font(.subheadline.bold()).foregroundColor(.white).padding(12)
+        .background(LinearGradient(colors: [Color(red: 0.04, green: 0.21, blue: 0.28),
+                                            Color(red: 0.2, green: 0.09, blue: 0.29)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct Round: View {
+    @State private var duel = Duel()
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     @State private var questions: [Question]
@@ -143,6 +211,7 @@ struct Round: View {
             VStack(alignment: .leading, spacing: 18) {
                 if index < questions.count {
                     let q = questions[index]
+                    BattleScene(duel: duel, resolved: selection != nil)
                     Text("Card \(index + 1) of \(questions.count)").font(.headline)
                     ProgressView(value: Double(event.answers), total: Double(questions.count))
                     Text(q.prompt).font(.system(.title2, design: .serif).bold())
@@ -151,6 +220,7 @@ struct Round: View {
                             guard selection == nil else { return }
                             selection = choice
                             let good = choice == q.answer
+                            duel.strike(good, with: store.progress.guild)
                             event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown),
                                          last: index + 1 == questions.count)
                             store.answer(q, correct: good, event: event)
@@ -177,6 +247,7 @@ struct Round: View {
                     }
                 } else {
                     Banner(title: "Round complete", subtitle: "\(event.answers - event.missed.count) of \(event.answers) correct")
+                    Text(duel.summary).bold()
                     if event.mode == "boss" {
                         Text(event.missed.count * 10 <= event.answers ? "Guardian defeated!" : "Reach 90% to defeat the guardian.")
                     }
@@ -648,6 +719,7 @@ private struct DungeonDoors: View {
 }
 
 private struct Expedition: View {
+    @State private var duel = Duel()
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -692,6 +764,7 @@ private struct Expedition: View {
                 else if brewing { cauldron }
                 else {
                     scene
+                    BattleScene(duel: duel, resolved: selection != nil)
                     question(questions[index])
                 }
             }.padding().frame(maxWidth: 620)
@@ -709,13 +782,7 @@ private struct Expedition: View {
 
     @ViewBuilder private var scene: some View {
         if mode == .dungeon {
-            let before = hits - (hit ? 1 : 0)
-            let enemy = min(2, before / 2)
-            Banner(title: Adventure.halls[route], subtitle: "\(enemy == 2 ? "Boss" : "Guard") · \(2 - before % 2 - (hit ? 1 : 0)) HP")
-            ZStack {
-                Text(Adventure.foes[route][enemy]).font(.system(size: 72)).offset(x: hit && !reduced ? 16 : 0)
-                if hit { Text("✨").font(.largeTitle).transition(reduced ? .identity : .move(edge: .leading)) }
-            }.frame(maxWidth: .infinity)
+            Text(Adventure.halls[route] + " · \(hits)/6 hits to unlock the vault").font(.headline)
         } else if mode == .potion {
             Banner(title: Adventure.potions[route], subtitle: customer + " · \(hits)/3 ingredients")
         } else if mode == .speed {
@@ -740,6 +807,7 @@ private struct Expedition: View {
                         selection = choice
                         if good { hits += 1 }
                     }
+                    duel.strike(good, with: store.progress.guild)
                     let done = event.answers + 1 == questions.count || ((mode == .potion || mode == .dungeon) && won)
                     event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown), last: done)
                     store.answer(q, correct: good, event: event)
@@ -805,6 +873,7 @@ private struct Expedition: View {
     private var result: some View {
         VStack(alignment: .leading, spacing: 18) {
             Banner(title: won ? "🏅 Adventure complete" : "Try another expedition", subtitle: "\(hits) of \(event.answers) correct")
+            Text(duel.summary).bold()
             if won && mode == .potion { Text(Adventure.effects[route]) }
             if won && mode == .dungeon { Text("🗝️ " + Adventure.halls[route] + " treasure recovered!") }
             if won && mode == .daily { Text("Today’s relic " + ["🪶","💍","🧭","🪬","🪞","💎","🪈"][day % 7]) }
@@ -964,6 +1033,7 @@ struct StudyLibrary: View {
 }
 
 struct StudyPrompts: View {
+    @State private var duel = Duel()
     let items: [Catalog.Prompt]
     let mode: String
     @EnvironmentObject var store: Store
@@ -985,6 +1055,7 @@ struct StudyPrompts: View {
         Form {
             if index < items.count {
                 let item = items[index]
+                if mode != "definitions" { BattleScene(duel: duel, resolved: graded) }
                 Text(item.prompt).font(.headline)
                 if let concepts = item.concepts {
                     TextField("Your explanation", text: $draft, axis: .vertical).lineLimit(3...8)
@@ -1018,6 +1089,7 @@ struct StudyPrompts: View {
                     }
                 }
             } else {
+                if mode != "definitions" { Text(duel.summary) }
                 Text("Round complete · \(event.areas[mode == "clues" ? 9 : 16][0]) of \(items.count) correct")
             }
         }.navigationTitle("Study practice")
@@ -1025,6 +1097,7 @@ struct StudyPrompts: View {
     private func grade(_ good: Bool) {
         guard !graded else { return }
         graded = true
+        if mode != "definitions" { duel.strike(good, with: store.progress.guild) }
         right = good
         let area = mode == "clues" ? 9 : 16
         event.areas[area][1] += 1
@@ -1091,6 +1164,19 @@ struct Wardrobe: View {
     var body: some View {
         let book = store.progress.guild
         return List {
+            Section("Battle gear · \(book.coins) coins") {
+                Text("Earn coins through mastery and quests. Each consecutive hit adds 2 damage up to +10. A broken guard heals the enemy. Gear stays equipped and never changes your study score.")
+                ForEach(BattleGear.allCases, id: \.rawValue) { gear in
+                    Button {
+                        store.editGuild { $0.buy(gear) }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(gear.title)
+                            Text(book.owns(gear) ? "Equipped" : "Buy · \(gear.cost) coins").font(.caption)
+                        }
+                    }.disabled(book.owns(gear) || book.coins < gear.cost)
+                }
+            }
             Text("Pass a teacher village to unlock a permanent costume choice and a companion. Train companions with flashcards and completed rounds.")
             ForEach(book.passed.filter { catalog.regions.indices.contains($0) }, id: \.self) { id in
                 Section(catalog.regions[id].name) {

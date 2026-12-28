@@ -170,6 +170,7 @@ window.QuestAdventure=(()=>{
     const pool=daily?drugs.filter(d=>d.quest===region):drugs;
     const deck=daily?Array.from({length:6},(_,i)=>pool[(day+i)%pool.length]):mix(pool).slice(0,[10,4,8,10,6,6][kind]);
     const recipe=[0,1,2].find(i=>!(book.recipes&(1<<i)))??day%3;
+    const duel=new Duel(extras.purchases);
     const record=journal('names'),deadline=Date.now()+45000;
     let hits=0,count=0,ended=false,hintUsed=false;
     function finishRun(){
@@ -187,14 +188,15 @@ window.QuestAdventure=(()=>{
       const card=deck[count],brand=mix(card.brands)[0],answer=card.generic;
       const matches=new Set(drugs.filter(d=>d.brands.includes(brand)).map(d=>d.generic.toLowerCase()));
       const options=mix([answer,...mix([...new Set(drugs.map(d=>d.generic))].filter(n=>!matches.has(n.toLowerCase()))).slice(0,3)]);
-      const label=kind===3?halls[hall]+' · '+(hits<4?'Guard '+(1+Math.floor(hits/2)):'Boss')+' · '+(2-hits%2)+' HP':
+      const label=kind===3?halls[hall]+' · '+hits+'/6 hits to unlock the vault':
         kind===2?visitors()[recipe]+' needs '+potions[recipe]+' · '+hits+'/3 ingredients':
         daily?quests[region][0]+' · Get four right to claim today’s relic':kind===0?'Beat '+book.speed+' · <span id="seconds"></span>':'Take as long as you like.';
       const prompt='Which generic name matches '+brand+'?';
-      screen(modes[kind][1],'<p>'+label+'</p>'+(kind===3?'<div class="foe">'+enemies[hall][Math.floor(hits/2)]+'</div>':'')+
+      screen(modes[kind][1],'<p>'+label+'</p>'+'<div class="duel"></div>'+
         '<progress value="'+count+'" max="'+deck.length+'"></progress><h3>'+esc(prompt)+'</h3>'+
         (kind===3&&!hintUsed&&(book.decor&8)?'<button id="owl-help">🦉 Ask the owl</button>':'')+
         '<div class="ad-grid">'+options.map((n,i)=>btn('choice',i,esc(n))).join('')+'</div><p id="ad-feedback" role="status"></p><button id="ad-next" hidden>Next</button>');
+      duel.draw();
       const owl=main.querySelector('#owl-help');
       if(owl)owl.onclick=()=>{
         hintUsed=true;owl.remove();
@@ -216,7 +218,7 @@ window.QuestAdventure=(()=>{
           b.disabled=true;
           if(options[+b.dataset.index]===answer)b.classList.add('correct');
         }
-        if(kind===3&&good)main.querySelector('.foe').classList.add('cast');
+        duel.strike(good);duel.draw(good);
         main.querySelector('#ad-feedback').textContent=good?(kind===3?'✨ Spell hit!':kind===2?'Collected '+ingredients()[(recipe+hits-1)%3]:'Correct!'):'Remember: '+brand+' → '+answer;
         const next=main.querySelector('#ad-next');next.hidden=false;next.textContent=last?(kind===2&&hits===3?'Brew':'Results'):'Next';
         next.onclick=last?finishRun:ask;next.focus();

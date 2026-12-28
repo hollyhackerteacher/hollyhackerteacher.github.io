@@ -212,6 +212,53 @@ struct ArenaConfig: Codable {
     }
 }
 
+enum BattleGear: String, CaseIterable {
+    case ember, ward, prism
+    var cost: Int {
+        switch self { case .ember: return 12; case .ward: return 16; case .prism: return 24 }
+    }
+    var title: String {
+        switch self {
+        case .ember: return "🔥 Ember wand · +3 damage"
+        case .ward: return "🛡️ Moon shield · +1 guard"
+        case .prism: return "💎 Prism ring · +6 damage from combo 3"
+        }
+    }
+}
+
+extension Guild {
+    func owns(_ gear: BattleGear) -> Bool { purchases.contains { $0.item == gear.rawValue } }
+    mutating func buy(_ gear: BattleGear) {
+        guard !owns(gear), coins >= gear.cost else { return }
+        purchases.append(Purchase(id: "gear-" + gear.rawValue, item: gear.rawValue))
+    }
+}
+
+struct Duel {
+    var health = 30, wounds = 0, combo = 0, best = 0, wins = 0, damage = 0
+    var summary: String { "\(wins) defeated · Best combo ×\(best)" }
+
+    mutating func strike(_ good: Bool, with book: Guild) {
+        if health == 0 { health = 30 }
+        let limit = book.owns(.ward) ? 4 : 3
+        if wounds >= limit { wounds = 0 }
+        if good {
+            combo += 1
+            best = max(best, combo)
+            damage = 10 + 2 * min(combo - 1, 5)
+            if book.owns(.ember) { damage += 3 }
+            if book.owns(.prism) && combo >= 3 { damage += 6 }
+            health = max(0, health - damage)
+            if health == 0 { wins += 1 }
+        } else {
+            combo = 0
+            damage = 0
+            wounds += 1
+            if wounds == limit { health = 30 }
+        }
+    }
+}
+
 struct Guild: Codable, Equatable {
     struct Award: Codable, Equatable { let id: String; let coins: Int }
     struct Purchase: Codable, Equatable { let id, item: String }
@@ -235,7 +282,7 @@ struct Guild: Codable, Equatable {
         return f.string(from: Date())
     }
     var coins: Int {
-        max(0, awards.reduce(0) { $0 + $1.coins } - purchases.reduce(0) { $0 + (Self.prices[$1.item] ?? 0) })
+        max(0, awards.reduce(0) { $0 + $1.coins } - purchases.reduce(0) { $0 + (Self.prices[$1.item] ?? BattleGear(rawValue: $1.item)?.cost ?? 0) })
     }
     mutating func credit(_ id: String, _ coins: Int) {
         if !awards.contains(where: { $0.id == id }) { awards.append(Award(id: id, coins: coins)) }

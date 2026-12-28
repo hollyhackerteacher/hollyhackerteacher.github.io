@@ -226,7 +226,8 @@ function mergeProgress(input, now, browser='', guest=false, state=studentState('
   const validDecorations=['lantern','fountain','cottage','tree','path','greenhouse'];
   const normalized=items=>(Array.isArray(items)?items:[]).map((item,index)=>typeof item==='string'?
     {id:'legacy-'+index+'-'+item,item}:item).filter(item=>item && typeof item.id==='string' &&
-      item.id.length<100 && validDecorations.includes(item.item));
+      item.id.length<100 && !item.id.startsWith('gear-') && validDecorations.includes(item.item) ||
+      item && ['ember','ward','prism'].includes(item.item) && item.id==='gear-'+item.item);
   const purchases=mergeById(normalized(oldExtras.purchases),normalized(incomingExtras.purchases)).slice(0,500);
   // A newer empty square is an intentional removal. Legacy uploads can
   // populate empty unversioned slots but cannot undo a later arrangement.

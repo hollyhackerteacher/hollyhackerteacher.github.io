@@ -236,9 +236,12 @@ extension Guild {
 
 struct Duel {
     var health = 30, wounds = 0, combo = 0, best = 0, wins = 0, damage = 0
+    var distance = 190.0
+    var bounty = false
     var summary: String { "\(wins) defeated · Best combo ×\(best)" }
 
     mutating func strike(_ good: Bool, with book: Guild) {
+        bounty = false
         if health == 0 { health = 30 }
         let limit = book.owns(.ward) ? 4 : 3
         if wounds >= limit { wounds = 0 }
@@ -256,6 +259,7 @@ struct Duel {
             wounds += 1
             if wounds == limit { health = 30 }
         }
+        distance += health == 0 || health == 30 ? 190 : 48
     }
 }
 
@@ -282,7 +286,12 @@ struct Guild: Codable, Equatable {
         return f.string(from: Date())
     }
     var coins: Int {
-        max(0, awards.reduce(0) { $0 + $1.coins } - purchases.reduce(0) { $0 + (Self.prices[$1.item] ?? BattleGear(rawValue: $1.item)?.cost ?? 0) })
+        let earned = awards.reduce(0) { $0 + $1.coins }
+        let spent = purchases.reduce(0) { subtotal, purchase in
+            let price = Self.prices[purchase.item] ?? BattleGear(rawValue: purchase.item)?.cost ?? 0
+            return subtotal + price
+        }
+        return max(0, earned - spent)
     }
     mutating func credit(_ id: String, _ coins: Int) {
         if !awards.contains(where: { $0.id == id }) { awards.append(Award(id: id, coins: coins)) }

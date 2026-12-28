@@ -218,7 +218,7 @@ window.QuestAdventure=(()=>{
           b.disabled=true;
           if(options[+b.dataset.index]===answer)b.classList.add('correct');
         }
-        duel.strike(good);duel.draw(good);
+        duel.play(good);
         main.querySelector('#ad-feedback').textContent=good?(kind===3?'✨ Spell hit!':kind===2?'Collected '+ingredients()[(recipe+hits-1)%3]:'Correct!'):'Remember: '+brand+' → '+answer;
         const next=main.querySelector('#ad-next');next.hidden=false;next.textContent=last?(kind===2&&hits===3?'Brew':'Results'):'Next';
         next.onclick=last?finishRun:ask;next.focus();

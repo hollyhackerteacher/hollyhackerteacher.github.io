@@ -58,19 +58,11 @@ body:has(#child-preview[open]){overflow:hidden}
 .duel>div{display:flex;justify-content:space-between;align-items:center;position:relative}
 .duel i{width:46%;height:8px;border-radius:8px;background:linear-gradient(90deg,#46edd2 var(--fill),#080c22 var(--fill));margin-top:5px}
 .duel i+i{background:linear-gradient(90deg,#ff928a var(--fill),#080c22 var(--fill));transform:scaleX(-1)}
-.duel-stage{min-height:68px}
-.duel-stage span{font-size:clamp(24px,7vw,44px);width:36%;white-space:nowrap;letter-spacing:-.19em;filter:drop-shadow(0 5px 4px #080c22)}
-.duel-stage small{font-size:.58em}
+.duel canvas{width:calc(100% + 24px);margin:9px -12px 6px;display:block;max-height:285px;object-fit:cover}
+.duel .trail-hud{color:#a2ece2;margin-bottom:4px;gap:.5rem}
 .duel strong{color:#ffe19a}
-.duel em{position:absolute;left:72%;font:36px serif;color:#ffdc82;text-shadow:0 0 10px orange;pointer-events:none}
-.counter em{left:20%;color:#ffa0a0}
-@media(prefers-reduced-motion:no-preference){
-.duel em{animation:duelBolt .38s ease-in both}
-.counter em{animation-direction:reverse}
-.cast-hit span:last-of-type,.counter span:first-child{animation:duelImpact .32s .3s}
-}
-@keyframes duelBolt{0%{left:20%;opacity:0}40%,85%{opacity:1}100%{left:72%;opacity:0}}
-@keyframes duelImpact{35%{transform:translateY(-6px) scale(1.18);filter:brightness(2)}}
+.duel+h2{margin-top:.55em}
+@media(max-width:600px){.panel:has(.duel){padding:8px;border:none;background:transparent}.duel{margin:0 -8px}}
 </style>
 <link rel="stylesheet" href="./adventure.css">
 </head>
@@ -302,7 +294,10 @@ function home() {
 function focusTitle() {
   const title = main.querySelector('h2');
   title.tabIndex = -1;
-  title.focus();
+  if(main.querySelector('.duel')){
+    title.focus({preventScroll:true});
+    main.querySelector('.duel').scrollIntoView({block:'start'});
+  }else title.focus();
 }
 function quest(i) {
   stopWorld();
@@ -445,8 +440,7 @@ function answer(value, clicked) {
   if (selected) return;
   selected = true;
   const good = current.correct.includes(value);
-  round.duel.strike(good);
-  round.duel.draw(good);
+  round.duel.play(good);
   recordAttempt();
   if (mode === 'boss') {
     round.results.push({question:current,value,good});
@@ -457,7 +451,7 @@ function answer(value, clicked) {
     main.querySelectorAll('[data-answer]').forEach(b=>b.disabled=true);
     const proceed=main.querySelector('#next');
     proceed.hidden=false;
-    proceed.focus();
+    proceed.focus({preventScroll:true});
     return;
   }
   const count = attempts.get(current) || 0;
@@ -485,7 +479,7 @@ function answer(value, clicked) {
     (current.explanation ? ' · '+current.explanation : '') + (!good && !count ? ' · This card will come back once.' : '');
   const nextButton = document.querySelector('#next');
   nextButton.hidden = false;
-  nextButton.focus();
+  nextButton.focus({preventScroll:true});
 }
 function finish() {
   recordUsage(true);

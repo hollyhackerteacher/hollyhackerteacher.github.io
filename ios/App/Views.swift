@@ -113,12 +113,137 @@ struct Village: View {
     }
 }
 
+private extension Duel {
+    @MainActor mutating func play(_ good: Bool, store: Store) {
+        strike(good, with: store.progress.guild)
+        guard health == 0, !store.isPreview else { return }
+        let id = "duel-" + Guild.date
+        guard !store.progress.guild.awards.contains(where: { $0.id == id }) else { return }
+        store.editGuild { $0.credit(id, 4) }
+        bounty = true
+    }
+}
+
+private struct BattleTrail: View {
+    let wave: Int, distance: Double, hp: Int
+    let resolved: Bool, landed: Bool, ember: Bool
+    let pet: String, foe: String
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var start = Date()
+    private static let mage = [".......aa....","......aaaa...",".....aaaaaa..","....aaabba...","...aabbbbb...","..abbbbbbbb..",".ccccccccccc.","...addddddd..","...adddeded..","...abddddd...","..aabccccb...","..abbbaabbbc.",".aabbbccba...",".abbbbaabb...","aabbbbbbbbb..","...dd...dd..."]
+    private static let inks: [Character: Color] = [
+        "a": .indigo, "b": Color(red:0.7, green:0.46, blue:1), "c": .yellow,
+        "d": Color(red:0.12, green:0.07, blue:0.22), "e": .mint
+    ]
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced)) { tick in
+            Canvas { context, size in
+                let t = reduced ? 2.0 : max(0, tick.date.timeIntervalSince(start))
+                context.scaleBy(x: size.width / 360, y: size.height / 158)
+                render(context, t)
+            }
+        }.aspectRatio(360.0 / 158, contentMode: .fit).accessibilityHidden(true)
+    }
+
+    private func render(_ original: GraphicsContext, _ t: Double) {
+        var ctx = original
+        func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: Color) {
+            ctx.fill(Path(CGRect(x:x,y:y,width:w,height:h)), with: .color(color))
+        }
+        func dot(_ x: Double, _ y: Double, _ r: Double, _ color: Color) {
+            ctx.fill(Path(ellipseIn: CGRect(x:x-r,y:y-r,width:r*2,height:r*2)), with: .color(color))
+        }
+        func icon(_ symbol: String, _ x: Double, _ y: Double, _ size: Double) {
+            ctx.draw(Text(symbol).font(.system(size:size)), at: CGPoint(x:x,y:y))
+        }
+        func clamp(_ n: Double) -> Double { min(1,max(0,n)) }
+        let walk = resolved ? 0 : 1 - clamp(t / (hp == 30 ? 1.35 : 0.65))
+        let slide = walk * walk * (hp == 30 ? 190 : 48)
+        let camera = distance - slide
+        let launch = resolved ? sin(Double.pi * clamp(t/0.42)) : 0
+        let impact = resolved ? sin(Double.pi * clamp((t-0.36)/0.31)) : 0
+        let hero = 84 - 42*walk + (landed ? 21*launch : -13*impact)
+        let enemy = 278 + slide + (landed ? 16*impact : -42*launch)
+        let sky: [Color] = [.cyan,.orange,.purple,.mint]
+        let gradient = Gradient(colors:[Color(red:0.08,green:0.1,blue:0.26),sky[(wave-1)%4]])
+        ctx.fill(Path(CGRect(x:0,y:0,width:360,height:158)),
+                 with:.linearGradient(gradient,startPoint:.zero,endPoint:CGPoint(x:0,y:122)))
+        for i in 0..<42 {
+            dot(Double(i*83%360),Double(i*i*13%80),1+0.55*sin(2*t+Double(i)),.white.opacity(0.6))
+        }
+        dot(233,41,21,.yellow.opacity(0.2))
+        dot(233,41,16,Color(red:1,green:0.95,blue:0.7))
+        let forest = [Color(red:0.25,green:0.27,blue:0.46),Color(red:0.13,green:0.21,blue:0.35),Color(red:0.04,green:0.16,blue:0.22)]
+        for layer in 0..<3 {
+            let stride = [82.0,52,73][layer]
+            let base = Double(96+layer*11)
+            let offset = camera * [0.12,0.34,0.8][layer]
+            let color = forest[layer]
+            for i in -1...10 {
+                let x = Double(i)*stride - offset.truncatingRemainder(dividingBy:stride)
+                let seed = (Double(i)+floor(offset/stride))*34 + Double(layer)
+                let h = 30 + abs(sin(seed))*55
+                if layer == 0 { dot(x,base+33,h,color); continue }
+                rect(x-3,base-h*0.6,6,h*0.65,color)
+                for j in 0..<3 {
+                    let y = base-h+Double(j)*h*0.21
+                    let w = Double((j+2)*7)
+                    var pine = Path()
+                    pine.move(to:CGPoint(x:x,y:y))
+                    pine.addLine(to:CGPoint(x:x-w,y:y+h*0.45))
+                    pine.addLine(to:CGPoint(x:x+w,y:y+h*0.45))
+                    pine.closeSubpath()
+                    ctx.fill(pine,with:.color(color))
+                }
+            }
+        }
+        rect(0,112,360,46,Color(red:0.06,green:0.21,blue:0.22))
+        rect(0,122,360,23,Color(red:0.38,green:0.33,blue:0.41))
+        for i in 0..<40 {
+            let x = (Double(i*37)-camera+40000).truncatingRemainder(dividingBy:400)-12
+            rect(x,Double(124+i*11%20),10,2,.white.opacity(0.24))
+            rect(x,Double(146+i%9),6,3,.mint.opacity(0.5))
+            dot(x,110+9*sin(t+Double(i)),1.5,.yellow)
+        }
+        for x in [hero,enemy] {
+            ctx.fill(Path(ellipseIn:CGRect(x:x-26,y:128,width:52,height:10)),with:.color(.black.opacity(0.45)))
+        }
+        let step = walk > 0 ? sin(18*t) : 0
+        let y = 82 - 3*abs(step) + 1.5*sin(t*3)
+        for (j,row) in Self.mage.enumerated() {
+            for (i,pixel) in row.enumerated() {
+                guard let color = Self.inks[pixel] else { continue }
+                let foot = j == 15 ? step * (i < 6 ? -5 : 5) : 0
+                rect(hero-20+Double(i*3)+foot,y+Double(j*3),3.2,3.2,color)
+            }
+        }
+        if !pet.isEmpty { icon(pet,hero-34,y+30,23) }
+        let tint: Color = ember ? .orange : .mint
+        rect(hero+21,y+20,3,28,.yellow)
+        dot(hero+22,y+19,8,tint.opacity(0.35))
+        dot(hero+22,y+19,4,tint)
+        if hp > 0 || t < 0.45 { icon(foe,enemy,106+4*sin(t*3),48+7*impact) }
+        else { icon("💥",enemy,104,37) }
+        if resolved && t < 0.75 {
+            let from = landed ? hero+22 : enemy
+            let to = landed ? enemy : hero
+            for i in 0..<10 {
+                let f = clamp((t-0.1-Double(i)*0.012)/0.32)
+                dot(from+(to-from)*f,103-27*sin(Double.pi*f),8-Double(i)*0.68,landed ? tint : .pink)
+                if impact > 0 {
+                    let a = Double(i*5)
+                    dot(to+36*impact*cos(a),105+33*impact*sin(a),3,.yellow)
+                }
+            }
+        }
+    }
+}
+
 private struct BattleScene: View {
     let duel: Duel
     let resolved: Bool
     @EnvironmentObject private var store: Store
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var fired = false
+    private let places = ["Moonfen", "Ember Ridge", "Violet Vale", "Spirit Wood"]
     private let enemies = ["🐍", "🦂", "🐲", "👻"]
     private let names = ["Bog viper", "Stinger", "Wyrm", "Wisp"]
     private var landed: Bool { duel.damage > 0 }
@@ -132,7 +257,7 @@ private struct BattleScene: View {
     private var message: String {
         if !resolved { return duel.combo > 0 ? "Keep the combo going!" : "Answer correctly to cast a spell" }
         if !landed { return shield == 0 ? "Guard broken! Enemy heals · Regroup" : "Miss! Counterattack · −1 guard" }
-        return (hp == 0 ? "Vanquished" : "Hit") + " · \(duel.damage) damage"
+        return (hp == 0 ? "Vanquished" : "Hit") + " · \(duel.damage) damage" + (duel.bounty ? " · +4 coins" : "")
     }
     var body: some View {
         let enemy = (wave - 1) % enemies.count
@@ -149,27 +274,14 @@ private struct BattleScene: View {
                     ProgressView(value: Double(hp), total: 30).tint(.pink)
                 }
             }
+            BattleTrail(wave: wave, distance: resolved ? duel.distance - (hp == 0 || hp == 30 ? 190 : 48) : duel.distance, hp: hp, resolved: resolved,
+                        landed: landed, ember: book.owns(.ember), pet: pet, foe: enemies[enemy])
+                .id(resolved).padding(.horizontal, -12)
             HStack {
-                Text(pet + "🧙" + (book.owns(.ember) ? "🔥" : "🪄"))
-                    .font(.system(size: 29)).minimumScaleFactor(0.5).lineLimit(1)
-                    .frame(maxWidth: .infinity).accessibilityHidden(true)
-                Text("Wave \(wave)\nCombo ×\(duel.combo)").multilineTextAlignment(.center).foregroundColor(.yellow)
-                Text(hp == 0 ? "💥" : enemies[enemy]).font(.system(size: 43))
-                    .frame(maxWidth: .infinity).accessibilityHidden(true)
-            }
-            .overlay {
-                if resolved && !reduced {
-                    GeometryReader { box in
-                        Image(systemName: "sparkle").font(.title).foregroundColor(landed ? .yellow : .pink)
-                            .position(x: box.size.width * (fired == landed ? 0.8 : 0.2), y: box.size.height / 2)
-                            .opacity(fired ? 0 : 1)
-                            .onAppear {
-                                fired = false
-                                withAnimation(.easeIn(duration: 0.46)) { fired = true }
-                            }
-                    }.accessibilityHidden(true)
-                }
-            }
+                Text("\(places[enemy]) · \(wave)")
+                Spacer()
+                Text("Combo ×\(duel.combo)")
+            }.foregroundColor(.mint)
             Text(message).foregroundColor(.yellow)
         }.font(.subheadline.bold()).foregroundColor(.white).padding(12)
         .background(LinearGradient(colors: [Color(red: 0.04, green: 0.21, blue: 0.28),
@@ -220,7 +332,7 @@ struct Round: View {
                             guard selection == nil else { return }
                             selection = choice
                             let good = choice == q.answer
-                            duel.strike(good, with: store.progress.guild)
+                            duel.play(good, store: store)
                             event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown),
                                          last: index + 1 == questions.count)
                             store.answer(q, correct: good, event: event)
@@ -807,7 +919,7 @@ private struct Expedition: View {
                         selection = choice
                         if good { hits += 1 }
                     }
-                    duel.strike(good, with: store.progress.guild)
+                    duel.play(good, store: store)
                     let done = event.answers + 1 == questions.count || ((mode == .potion || mode == .dungeon) && won)
                     event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown), last: done)
                     store.answer(q, correct: good, event: event)
@@ -1094,10 +1206,10 @@ struct StudyPrompts: View {
             }
         }.navigationTitle("Study practice")
     }
-    private func grade(_ good: Bool) {
+    @MainActor private func grade(_ good: Bool) {
         guard !graded else { return }
         graded = true
-        if mode != "definitions" { duel.strike(good, with: store.progress.guild) }
+        if mode != "definitions" { duel.play(good, store: store) }
         right = good
         let area = mode == "clues" ? 9 : 16
         event.areas[area][1] += 1
@@ -1165,7 +1277,7 @@ struct Wardrobe: View {
         let book = store.progress.guild
         return List {
             Section("Battle gear · \(book.coins) coins") {
-                Text("Earn coins through mastery and quests. Each consecutive hit adds 2 damage up to +10. A broken guard heals the enemy. Gear stays equipped and never changes your study score.")
+                Text("Defeat your first enemy each day for 4 coins. Earn more through mastery and quests. Each consecutive hit adds 2 damage up to +10. A broken guard heals the enemy. Gear stays equipped and never changes your study score.")
                 ForEach(BattleGear.allCases, id: \.rawValue) { gear in
                     Button {
                         store.editGuild { $0.buy(gear) }

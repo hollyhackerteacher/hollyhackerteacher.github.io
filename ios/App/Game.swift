@@ -448,6 +448,37 @@ enum QuestMode: Int, CaseIterable, Identifiable {
     }
 }
 
+struct ExpeditionRound {
+    let mode: QuestMode
+    let questions: [Question]
+    private(set) var index = 0
+    private(set) var hits = 0
+    private(set) var selection: String?
+    var event = Usage(mode: "names")
+
+    var question: Question { questions[index] }
+    var won: Bool { hits >= mode.goal }
+    var hit: Bool { selection == question.answer }
+
+    mutating func submit(_ choice: String, elapsed: Double) -> Bool? {
+        guard selection == nil, !event.completed else { return nil }
+        let q = question
+        let good = choice == q.answer
+        selection = choice
+        if good { hits += 1 }
+        let last = index + 1 == questions.count || ((mode == .potion || mode == .dungeon) && won)
+        event.record(q, correct: good, elapsed: elapsed, last: last)
+        return good
+    }
+
+    mutating func advance() {
+        guard selection != nil, !event.completed else { return }
+        // Keep the answered card visible until Next card, including during store updates.
+        index += 1
+        selection = nil
+    }
+}
+
 struct Adventure: Codable {
     static let shops = ["Dusty stall", "Oak counter", "Herb loft", "Lantern arcade", "Dragon workshop", "Moonlit village"]
     static let costs = [0, 3, 10, 24, 50, 90]

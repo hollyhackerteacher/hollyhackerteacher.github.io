@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B4711E000000000000000002 /* Battle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4711E000000000000000001 /* Battle.swift */; };
 		A01E27000000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A01E27000000000000000001 /* PrivacyInfo.xcprivacy */; };
 		504EC3081FED79650016851F /* Game.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* Game.swift */; };
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
@@ -18,6 +19,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		B4711E000000000000000001 /* Battle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Battle.swift; sourceTree = "<group>"; };
 		A01E27000000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* ApothecaryQuest.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ApothecaryQuest.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* Game.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game.swift; sourceTree = "<group>"; };
@@ -61,6 +63,7 @@
 			isa = PBXGroup;
 			children = (
 				9575E846302683BC004C1ED7 /* Views.swift */,
+				B4711E000000000000000001 /* Battle.swift */,
 				9575E844302683A6004C1ED7 /* App.swift */,
 				504EC3071FED79650016851F /* Game.swift */,
 				9575E848302683D5004C1ED7 /* Sync.swift */,
@@ -153,6 +156,7 @@
 				9575E845302683A8004C1ED7 /* App.swift in Sources */,
 				504EC3081FED79650016851F /* Game.swift in Sources */,
 				9575E847302683C1004C1ED7 /* Views.swift in Sources */,
+				B4711E000000000000000002 /* Battle.swift in Sources */,
 				9575E849302683D7004C1ED7 /* Sync.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -285,7 +289,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = QuestIcon;
 				CODE_SIGN_ENTITLEMENTS = App/Quest.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				INFOPLIST_FILE = ../mobile/ios/App/App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -307,7 +311,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = QuestIcon;
 				CODE_SIGN_ENTITLEMENTS = App/Quest.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				INFOPLIST_FILE = ../mobile/ios/App/App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (

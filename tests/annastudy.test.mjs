@@ -1,6 +1,20 @@
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
+test('focus isolates the chosen units and rotates daily mysteries',()=>{
+  const html=readFileSync('annastudy/index.html','utf8');
+  const drugs=[0,8,10,11,12,13,14,15].map(quest=>({quest}));
+  const api=runInNewContext(html.slice(html.indexOf('const studyUnits='),html.indexOf('function unitButton()'))+';({focusUnits,focusCards,adventurePool})',{drugs});
+  assert.equal(api.focusCards().length,8);
+  api.focusUnits.add(0);
+  assert.deepEqual(api.focusCards().map(d=>d.quest),[0,8]);
+  api.focusUnits.add(12);
+  assert.deepEqual(api.adventurePool(2).map(d=>d.quest),[0,8]);
+  assert.equal(api.adventurePool(3)[0].quest,12);
+  api.focusUnits.clear();
+  assert.equal(api.adventurePool(0)[0].quest,10);
+});
+
 test('spell power, recovery and battle upgrades match the native duel',()=>{
   const source=readFileSync('annastudy/expansion.js','utf8');
   const {Duel,battleGear}=runInNewContext(source.slice(source.indexOf('const battleGear='),source.indexOf('const decorations='))+';({Duel,battleGear})');

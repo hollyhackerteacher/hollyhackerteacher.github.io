@@ -59,6 +59,17 @@ for mode in QuestMode.allCases {
     let deck = mode.deck(catalog, day: 20000)
     precondition(deck.count == mode.count && Set(deck.map { $0.id }).count == mode.count)
 }
+for unit in Catalog.units {
+    let focused = catalog.focused([unit])
+    for mode in QuestMode.allCases {
+        let cards = mode.deck(focused, day: 20000)
+        precondition(cards.count == mode.count && cards.allSatisfy { $0.unit == unit })
+    }
+}
+let dual = catalog.focused([11,13])
+precondition(QuestMode.daily.deck(dual, day: 20000).allSatisfy { $0.unit == 11 })
+precondition(QuestMode.daily.deck(dual, day: 20001).allSatisfy { $0.unit == 13 })
+precondition(catalog.focused([]).cards.count == 280)
 let daily = QuestMode.daily.deck(catalog, day: 20000)
 precondition(daily.map { $0.id } == QuestMode.daily.deck(catalog, day: 20000).map { $0.id })
 var duel = Duel()

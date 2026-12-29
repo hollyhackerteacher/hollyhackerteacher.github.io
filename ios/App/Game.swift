@@ -17,6 +17,30 @@ struct Catalog: Decodable {
     let cards: [Card]
 }
 
+extension Card {
+    var unit: Int { quest < 10 ? 0 : quest }
+}
+
+extension Catalog {
+    static let units = [0,10,11,12,13,14,15]
+    static func unitName(_ id: Int) -> String {
+        switch id {
+        case 0: return "Anti-infectives"
+        case 10: return "CNS"
+        case 11: return "Pain"
+        case 12: return "Cardiovascular"
+        case 13: return "Respiratory"
+        case 14: return "Hormone & endocrine"
+        default: return "Miscellaneous medicine"
+        }
+    }
+    func focused(_ units: Set<Int>) -> Catalog {
+        let subset = cards.filter { units.contains($0.unit) }
+        guard !subset.isEmpty else { return self }
+        return Catalog(definitions: definitions, cases: cases, clues: clues, regions: regions, cards: subset)
+    }
+}
+
 struct Region: Decodable, Identifiable {
     let id: Int
     let name, icon, story: String
@@ -396,14 +420,17 @@ enum QuestMode: Int, CaseIterable, Identifiable {
     var title: String { ["⏳ Speed Round", "🎴 Memory Match", "⚗️ Potion Rush", "⚔️ Dungeon Run", "📖 Relaxed Study", "🔮 Daily Mystery"][id] }
     var hint: String {
         ["Beat your best in 45 seconds", "Find four brand and generic pairs", "Gather ingredients and brew an order",
-         "Defeat two guards and a boss", "Get three of six at your own pace", "Four hits for today’s relic"][id]
+         "Land six hits to open the vault", "Get three of six at your own pace", "Four hits for today’s relic"][id]
     }
     var goal: Int { [1, 4, 3, 6, 3, 4][id] }
     var count: Int { [10, 4, 8, 10, 6, 6][id] }
 
     func deck(_ catalog: Catalog, day: Int) -> [Card] {
         if self == .daily {
-            let pool = catalog.cards.filter { $0.quest == 10 + day % 6 }
+            let available = Set(catalog.cards.map(\.unit)).sorted()
+            guard !available.isEmpty else { return [] }
+            let units = available == Catalog.units ? Array(available.dropFirst()) : available
+            let pool = catalog.cards.filter { $0.unit == units[day % units.count] }
             return (0..<count).map { pool[(day + $0) % pool.count] }
         }
         var used = Set<String>()

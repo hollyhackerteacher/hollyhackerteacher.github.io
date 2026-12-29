@@ -259,10 +259,51 @@ function questCards() {
       <button data-quest="${i}" aria-label="Enter ${title}">Enter quest</button></article>`;
     }).join('');
 }
+const studyUnits=[0,10,11,12,13,14,15];
+const unitName=id=>id===0?'Anti-infectives':teacherSets[id-10].label.replace(/ unit$/,'');
+const focusUnits=new Set();
+const unitOf=d=>d.quest<10?0:d.quest;
+function focusCards(){
+  return focusUnits.size?drugs.filter(d=>focusUnits.has(unitOf(d))):drugs;
+}
+function adventurePool(day){
+  if(!focusUnits.size||focusUnits.size===studyUnits.length)return drugs.filter(d=>d.quest===10+day%6);
+  const ids=studyUnits.filter(id=>focusUnits.has(id));
+  return drugs.filter(d=>unitOf(d)===ids[day%ids.length]);
+}
+function unitButton(){
+  const label=focusUnits.size?[...focusUnits].map(unitName).join(', '):'All units';
+  return `<button id="unit-focus">Choose units · ${esc(label)} (${focusCards().length} cards)</button>`;
+}
+function chooseUnits(back){
+  stopWorld();
+  main.innerHTML=`<section class="panel"><h2>Choose units</h2>
+    <p>Focus solo adventures, mixed challenges and due reviews for this session. You can still visit any village. Daily Mystery rotates through your picks.</p>
+    <fieldset><legend>Study one or more units</legend>
+    ${studyUnits.map(id=>`<label class="check-row"><input type="checkbox" value="${id}" ${focusUnits.has(id)?'checked':''}> ${esc(unitName(id))} · ${drugs.filter(d=>unitOf(d)===id).length}</label>`).join('')}
+    </fieldset><p role="status" id="unit-count"></p>
+    <div class="row"><button class="primary" id="apply-units">Apply</button><button id="all-units">All units</button><button id="cancel-units">Cancel</button></div></section>`;
+  const fields=[...main.querySelectorAll('fieldset input')];
+  const chosen=()=>fields.filter(f=>f.checked).map(f=>Number(f.value));
+  function update(){
+    const ids=chosen();
+    main.querySelector('#unit-count').textContent=ids.length?
+      drugs.filter(d=>ids.includes(unitOf(d))).length+' cards selected':'All units · '+drugs.length+' cards';
+  }
+  fields.forEach(f=>f.onchange=update);
+  main.querySelector('#all-units').onclick=()=>{fields.forEach(f=>f.checked=false);update()};
+  main.querySelector('#cancel-units').onclick=back;
+  main.querySelector('#apply-units').onclick=()=>{
+    focusUnits.clear();
+    for(const id of chosen())focusUnits.add(id);
+    back();
+  };
+  update();focusTitle();
+}
 function home() {
   if(!childPreview && (!sessionToken || !accountId))return openAccount();
   rank();
-  const waiting = drugs.filter(due).length;
+  const waiting = focusCards().filter(due).length;
   main.innerHTML = `
     ${practiceSession?'<p role="status">Practice session · Progress resets on your next sign-in.</p>':''}
     <section class="panel harbor-map" aria-label="Village houses and boat routes">
@@ -280,16 +321,18 @@ function home() {
     <footer>Course-packet practice · <a href="?parent">Parent portal</a> · <a href="?teacher">Teacher portal</a> · <a href="guide.html">Student and parent guide</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;
   rank();
   main.querySelectorAll('[data-quest]').forEach(btn => btn.onclick = () => quest(Number(btn.dataset.quest)));
-  document.querySelector('#review').onclick = () => start(drugs.filter(due).slice(0,8), 'review', 'Due review');
+  document.querySelector('#review').onclick = () => start(focusCards().filter(due).slice(0,8), 'review', 'Due review');
   document.querySelector('#boss').onclick = bossDesk;
   document.querySelector('#definitions').onclick = () => start(definitions,'definitions','Explain in your own words');
   document.querySelector('#cases').onclick = () => start(pharmacyCases,'cases','Pharmacy cases');
-  document.querySelector('#mixed').onclick = () => start(mix(drugs).slice(0,8), 'facts', 'Mixed challenge');
+  document.querySelector('#mixed').onclick = () => start(mix(focusCards()).slice(0,8), 'facts', 'Mixed challenge');
   document.querySelector('#garden').onclick = openGarden;
   document.querySelector('#share-teacher')?.addEventListener('click',()=>openTeacherSharing());
   document.querySelector('#mentor-shortcut').onclick = mentorDesk;
   mountWorld();
   if(window.QuestAdventure)QuestAdventure.mount();
+  main.insertAdjacentHTML('afterbegin',unitButton());
+  main.querySelector('#unit-focus').onclick=()=>chooseUnits(home);
 }
 function focusTitle() {
   const title = main.querySelector('h2');
@@ -581,15 +624,15 @@ function paintMentor() {
 }
 function mentorDesk() {
   stopWorld();
-  const next = drugs.find(due);
-  const suggested = drugs.find(d=>stage(d.id)===0);
+  const next = focusCards().find(due);
+  const suggested = focusCards().find(d=>stage(d.id)===0);
   main.innerHTML = `<section class="panel"><h2>Guild Mentor’s desk</h2>
     ${mentorNote(next ? 'There are labels waiting in your review tray. Let’s see what you remember.' : suggested ? 'I have a new order for you. Check the labels at '+quests[suggested.quest][0]+'.' : 'All the new labels have been delivered. You can take a mixed order while you wait for review.')}
     <div class="row"><button class="primary" id="mentor-order">Accept order</button><button id="mentor-boss">Take the boss test</button><button id="mentor-back">Return to village</button></div></section>`;
   document.querySelector('#mentor-order').onclick = () => {
-    if (next) start(drugs.filter(due).slice(0,8),'review','Mentor’s review order');
+    if (next) start(focusCards().filter(due).slice(0,8),'review','Mentor’s review order');
     else if (suggested) quest(suggested.quest);
-    else start(mix(drugs).slice(0,8),'facts','Mentor’s mixed order');
+    else start(mix(focusCards()).slice(0,8),'facts','Mentor’s mixed order');
   };
   document.querySelector('#mentor-back').onclick = home;
   document.querySelector('#mentor-boss').onclick = bossDesk;
@@ -1493,7 +1536,7 @@ if(parentView && !childPreview)setInterval(()=>heartbeat(parentToken),60000);
       box.querySelector('[data-coach-pattern]').textContent=pattern;
       if(!target){
         button.textContent='Start mixed practice';
-        action=()=>start(mix(drugs).slice(0,8),'facts','Mixed challenge');
+        action=()=>start(mix(focusCards()).slice(0,8),'facts','Mixed challenge');
       }else if(target.waiting){
         button.textContent='Review due cards';
         action=()=>start(drugs.filter(d=>target.areas.includes(d.quest)&&due(d)).slice(0,8),'review','Due review');
@@ -1520,8 +1563,8 @@ if(parentView && !childPreview)setInterval(()=>heartbeat(parentToken),60000);
 
 </script>
 <script src="./map.js"></script>
-<script src="./adventure.js?v=guild-3"></script>
-<script src="./expansion.js?v=guild-3"></script>
-<script src="./teacher.js?v=guild-3"></script>
+<script src="./adventure.js?v=guild-3-focus"></script>
+<script src="./expansion.js?v=guild-3-focus"></script>
+<script src="./teacher.js?v=guild-3-focus"></script>
 </body>
 </html>

@@ -1,6 +1,32 @@
 import SwiftUI
 
+private struct UnitPicker: View {
+    let catalog: Catalog
+    @Binding var selection: Set<Int>
+
+    var body: some View {
+        DisclosureGroup {
+            Button("All units") { selection.removeAll() }
+            ForEach(Catalog.units, id: \.self) { id in
+                let count = catalog.cards.filter { $0.unit == id }.count
+                Toggle("\(Catalog.unitName(id)) · \(count)", isOn: Binding(
+                    get: { selection.contains(id) },
+                    set: { on in
+                        if on { selection.insert(id) } else { selection.remove(id) }
+                    }))
+            }
+            Text("Choose one or more units for this session. Solo adventures, mixed challenges, flashcards and reviews use these cards. Daily Mystery rotates through your picks. Clear the selection for all units.").font(.caption)
+        } label: {
+            VStack(alignment: .leading) {
+                Text("Choose units · \(catalog.focused(selection).cards.count) cards").bold()
+                Text(selection.isEmpty ? "All units" : selection.sorted().map(Catalog.unitName).joined(separator: ", ")).font(.caption)
+            }
+        }
+    }
+}
+
 struct World: View {
+    @State private var units = Set<Int>()
     let catalog: Catalog
     @EnvironmentObject var store: Store
 
@@ -9,11 +35,13 @@ struct World: View {
             List {
                 let progress = store.progress
                 let mastered = catalog.cards.filter { progress.stage($0) == 3 }.count
-                let due = catalog.cards.filter { (progress.records[String($0.id)]?.due ?? Int.max) <= milliseconds() }
+                let focused = catalog.focused(units)
+                let due = focused.cards.filter { (progress.records[String($0.id)]?.due ?? Int.max) <= milliseconds() }
                 Banner(title: "Apothecary Quest", subtitle: "\(mastered) of \(catalog.cards.count) mastered · \(progress.streak) day streak")
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                UnitPicker(catalog: catalog, selection: $units)
                 NavigationLink {
-                    AdventureShop(catalog: catalog)
+                    AdventureShop(catalog: catalog, units: $units)
                 } label: {
                     VStack(alignment: .leading) {
                         Image("Apothecary").resizable().scaledToFit().frame(maxHeight: 320).clipShape(RoundedRectangle(cornerRadius: 14))
@@ -27,8 +55,8 @@ struct World: View {
                     if !guild.equippedCostume.isEmpty || !guild.equippedCompanion.isEmpty {
                         Label([guild.equippedCostume, guild.equippedCompanion].filter { !$0.isEmpty }.joined(separator: " · ").capitalized, systemImage: "person.crop.circle")
                     }
-                    NavigationLink("Grand Arena", destination: Arena(catalog: catalog))
-                    NavigationLink("Study library", destination: StudyLibrary(catalog: catalog))
+                    NavigationLink("Grand Arena", destination: Arena(catalog: catalog, units: units).id(units))
+                    NavigationLink("Study library", destination: StudyLibrary(catalog: focused))
                     NavigationLink("Enchanted garden & coin shop", destination: EnchantedGarden(catalog: catalog))
                     NavigationLink("Battle gear & wardrobe", destination: Wardrobe(catalog: catalog))
                 }
@@ -41,7 +69,7 @@ struct World: View {
                         Label("Review due cards (\(due.count))", systemImage: "clock.arrow.circlepath")
                     }.disabled(due.isEmpty)
                     NavigationLink {
-                        Round(cards: catalog.cards, pool: catalog.cards, mode: "facts", count: 8)
+                        Round(cards: focused.cards, pool: catalog.cards, mode: "facts", count: 8)
                     } label: {
                         Label("Mixed challenge", systemImage: "shuffle")
                     }
@@ -710,6 +738,7 @@ struct NewGoal: View {
 
 private struct AdventureShop: View {
     let catalog: Catalog
+    @Binding var units: Set<Int>
     @EnvironmentObject private var store: Store
     @State private var hatch: String?
     private var book: Adventure { store.progress.shopState }
@@ -741,15 +770,17 @@ private struct AdventureShop: View {
                 }
                 Text("Earn materials from study stars and first clears. Building keeps your stars.").font(.caption)
             }
+            UnitPicker(catalog: catalog, selection: $units)
             Section("Choose an adventure") {
+                let focused = catalog.focused(units)
                 ForEach(QuestMode.allCases) { mode in
                     NavigationLink {
                         if mode == .memory {
-                            PairGame(catalog: catalog)
+                            PairGame(catalog: focused)
                         } else if mode == .dungeon {
-                            DungeonDoors(catalog: catalog)
+                            DungeonDoors(catalog: focused)
                         } else {
-                            Expedition(catalog: catalog, mode: mode, route: recipe)
+                            Expedition(catalog: focused, mode: mode, route: recipe)
                         }
                     } label: {
                         VStack(alignment: .leading) {
@@ -1088,7 +1119,11 @@ private struct PairGame: View {
 struct Arena: View {
     let catalog: Catalog
     @EnvironmentObject var store: Store
-    @State private var chosen: Set<Int> = []
+    @State private var chosen: Set<Int>
+    init(catalog: Catalog, units: Set<Int>) {
+        self.catalog = catalog
+        _chosen = State(initialValue: units)
+    }
     @State private var count = 10
     @State private var difficulty = "standard"
     @State private var selection = "mixed"

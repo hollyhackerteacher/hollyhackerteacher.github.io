@@ -1,4 +1,42 @@
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+test('focus isolates the chosen units and rotates daily mysteries',()=>{
+  const html=readFileSync('annastudy/index.html','utf8');
+  const drugs=[0,8,10,11,12,13,14,15].map(quest=>({quest}));
+  const api=runInNewContext(html.slice(html.indexOf('const studyUnits='),html.indexOf('function unitButton()'))+';({focusUnits,focusCards,adventurePool})',{drugs});
+  assert.equal(api.focusCards().length,8);
+  api.focusUnits.add(0);
+  assert.deepEqual(api.focusCards().map(d=>d.quest),[0,8]);
+  api.focusUnits.add(12);
+  assert.deepEqual(api.adventurePool(2).map(d=>d.quest),[0,8]);
+  assert.equal(api.adventurePool(3)[0].quest,12);
+  api.focusUnits.clear();
+  assert.equal(api.adventurePool(0)[0].quest,10);
+});
+
+test('spell power, recovery and battle upgrades match the native duel',()=>{
+  const source=readFileSync('annastudy/expansion.js','utf8');
+  const {Duel,battleGear}=runInNewContext(source.slice(source.indexOf('const battleGear='),source.indexOf('const decorations='))+';({Duel,battleGear})');
+  const fight=new Duel([]);
+  for(const power of [10,12,14]){
+    fight.strike(true);
+    assert.equal(fight.message.endsWith(power+' damage'),true);
+  }
+  assert.equal(fight.wins,1);
+  fight.strike(false);
+  assert.deepEqual([fight.guard,fight.hp,fight.combo,fight.best],[2,30,0,3]);
+  const armed=new Duel(battleGear.map(g=>({item:g.id})));
+  armed.strike(true);
+  for(let i=0;i<3;i++)armed.strike(false);
+  assert.deepEqual([armed.guard,armed.hp],[1,17]);
+  armed.strike(false);
+  assert.equal(armed.hp,30);
+  for(let i=0;i<3;i++)armed.strike(true);
+  assert.equal(armed.guard,4);
+  assert.match(armed.message,/23 damage/);
+});
+
 import { createHash, randomFillSync, scryptSync } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -184,13 +222,14 @@ test('older progress survives expanded sync and parent report includes new activ
     assert.equal(progress.data.beds[0].type,0);
     assert.equal(progress.data.extras.awards.length,2);
     assert.deepEqual(progress.data.usageAcknowledged,[id]);
-    for(const purchase of [{id:'tx-one',item:'lantern'},{id:'tx-two',item:'fountain'}]){
+    for(const purchase of [{id:'tx-one',item:'lantern'},{id:'tx-two',item:'fountain'},
+      {id:'gear-ember',item:'ember'},{id:'gear-ember',item:'ember'},{id:'invalid',item:'ward'}]){
       const changed=await request('/progress',{records:{},beds:Array(8).fill(null),
         extras:{purchases:[purchase]}});
       assert.equal(changed.status,200);
     }
     const merged=await request('/progress',{records:{},beds:Array(8).fill(null)});
-    assert.deepEqual(merged.data.extras.purchases.map(item=>item.item),['lantern','fountain']);
+    assert.deepEqual(merged.data.extras.purchases.map(item=>item.item),['lantern','fountain','ember']);
     const parent=await request('/login',{username:'parent',password:'test-parent'},'');
     assert.equal(parent.status,200);
     const report=await request('/report',{},parent.data.token);

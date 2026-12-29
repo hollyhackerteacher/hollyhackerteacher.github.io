@@ -9,7 +9,7 @@ window.QuestAdventure=(()=>{
     ['⚗️','Potion Rush','Collect ingredients and fill a fantasy order.'],
     ['⚔️','Dungeon Run','Defeat two guards and a boss.'],
     ['📖','Relaxed Study','Get three of six at your own pace.'],
-    ['🔮','Daily Mystery','A different expedition each UTC day.']
+    ['🔮','Daily Mystery','A new expedition each day in your selected units.']
   ];
   const shops=['Dusty stall','Oak counter','Herb loft','Lantern arcade','Dragon workshop','Moonlit village'];
   const costs=[0,3,10,24,50,90];
@@ -64,7 +64,7 @@ window.QuestAdventure=(()=>{
     const staff=['Walk-in customers','🌿 Herb courier','🦉 Owl assistant','🧙 Guild merchants','🐉 Dragon assistant','🏘️ Village festival'];
     screen('Your apothecary',art()+'<p>'+staff[tier]+' · Study stars and first clears unlock permanent upgrades.</p>'+
       (tier<5?btn('build',tier+1,'Build '+shops[tier+1]+' · '+costs[tier+1]+' materials',materials()<costs[tier+1]):'Village complete!')+
-      '<h3>Choose an adventure</h3><div class="ad-grid">'+modes.map(([icon,name,hint],i)=>btn('run',i,
+      unitButton()+'<h3>Choose an adventure</h3><div class="ad-grid">'+modes.map(([icon,name,hint],i)=>btn('run',i,
         '<b>'+icon+' '+name+((book.medals&(1<<i))?' ✓':'')+'</b><br>'+hint+(i===0?' Best '+book.speed+'/10':i===5&&book.daily===today()?' Cleared today!':''))).join('')+'</div>'+
       '<h3>Creature nursery</h3><div class="ad-grid">'+pets.map((p,i)=>btn('hatch',i,book.pets&(1<<i)?p+' ✓':ready[i]?(i===3?'Evolve Sprig':'🥚 Hatch mystery egg'):'🔒 '+needs[i],!!(book.pets&(1<<i))||!ready[i])).join('')+'</div>'+
       '<h3>Furnish the shop</h3><div class="row">'+decor.map((d,i)=>btn('place',i,d+((book.decor&(1<<i))?' ✓':' · Lv '+(i+2)),tier<i+1||!!(book.decor&(1<<i)))).join('')+'</div>'+
@@ -72,6 +72,7 @@ window.QuestAdventure=(()=>{
       btn('hire',8,'🦉 Owl · Remove two wrong options once per dungeon'+(book.decor&8?' ✓':' · Lv 3'),tier<2||!!(book.decor&8))+
       btn('hire',16,'🐉 Dragon · Guide each brew'+(book.decor&16?' ✓':' · Lv 5'),tier<4||!!(book.decor&16))+'</div>'+
       '<h3>Collection</h3>'+potions.map((p,i)=>'<p>'+((book.recipes&(1<<i))?'🧪 '+p:'🔒 Potion '+(i+1))+' · '+halls[i]+((book.vaults&(1<<i))?' 🏆':' 🔒')+'</p>').join(''),home);
+    main.querySelector('#unit-focus').onclick=()=>chooseUnits(hub);
     bind('[data-play=build]',i=>{change({shop:i});hub();});
     bind('[data-play=hire]',i=>{change({decor:i});hub();});
     bind('[data-play=place]',i=>{change({decor:1<<i});hub();});
@@ -112,7 +113,7 @@ window.QuestAdventure=(()=>{
   }
   function memory(){
     const cards=[],names=new Set();
-    for(const d of mix(drugs)){
+    for(const d of mix(focusCards())){
       const keys=[d.brands[0],d.generic].map(x=>x.toLowerCase());
       if(keys.some(x=>names.has(x))||keys[0]===keys[1])continue;
       keys.forEach(x=>names.add(x));cards.push(d);
@@ -166,10 +167,11 @@ window.QuestAdventure=(()=>{
   }
   function launch(kind,hall=0){
     if(kind===1)return memory();
-    const day=today(),daily=kind===5,region=10+day%6;
-    const pool=daily?drugs.filter(d=>d.quest===region):drugs;
+    const day=today(),daily=kind===5;
+    const pool=daily?adventurePool(day):focusCards();
     const deck=daily?Array.from({length:6},(_,i)=>pool[(day+i)%pool.length]):mix(pool).slice(0,[10,4,8,10,6,6][kind]);
     const recipe=[0,1,2].find(i=>!(book.recipes&(1<<i)))??day%3;
+    const duel=new Duel(extras.purchases);
     const record=journal('names'),deadline=Date.now()+45000;
     let hits=0,count=0,ended=false,hintUsed=false;
     function finishRun(){
@@ -186,15 +188,16 @@ window.QuestAdventure=(()=>{
     function ask(){
       const card=deck[count],brand=mix(card.brands)[0],answer=card.generic;
       const matches=new Set(drugs.filter(d=>d.brands.includes(brand)).map(d=>d.generic.toLowerCase()));
-      const options=mix([answer,...mix([...new Set(drugs.map(d=>d.generic))].filter(n=>!matches.has(n.toLowerCase()))).slice(0,3)]);
-      const label=kind===3?halls[hall]+' · '+(hits<4?'Guard '+(1+Math.floor(hits/2)):'Boss')+' · '+(2-hits%2)+' HP':
+      const options=mix([answer,...mix([...new Set(pool.map(d=>d.generic))].filter(n=>!matches.has(n.toLowerCase()))).slice(0,3)]);
+      const label=kind===3?halls[hall]+' · '+hits+'/6 hits to unlock the vault':
         kind===2?visitors()[recipe]+' needs '+potions[recipe]+' · '+hits+'/3 ingredients':
-        daily?quests[region][0]+' · Get four right to claim today’s relic':kind===0?'Beat '+book.speed+' · <span id="seconds"></span>':'Take as long as you like.';
+        daily?esc(unitName(unitOf(pool[0])))+' · Get four right to claim today’s relic':kind===0?'Beat '+book.speed+' · <span id="seconds"></span>':'Take as long as you like.';
       const prompt='Which generic name matches '+brand+'?';
-      screen(modes[kind][1],'<p>'+label+'</p>'+(kind===3?'<div class="foe">'+enemies[hall][Math.floor(hits/2)]+'</div>':'')+
+      screen(modes[kind][1],'<p>'+label+'</p>'+'<div class="duel"></div>'+
         '<progress value="'+count+'" max="'+deck.length+'"></progress><h3>'+esc(prompt)+'</h3>'+
         (kind===3&&!hintUsed&&(book.decor&8)?'<button id="owl-help">🦉 Ask the owl</button>':'')+
         '<div class="ad-grid">'+options.map((n,i)=>btn('choice',i,esc(n))).join('')+'</div><p id="ad-feedback" role="status"></p><button id="ad-next" hidden>Next</button>');
+      duel.draw();
       const owl=main.querySelector('#owl-help');
       if(owl)owl.onclick=()=>{
         hintUsed=true;owl.remove();
@@ -216,7 +219,7 @@ window.QuestAdventure=(()=>{
           b.disabled=true;
           if(options[+b.dataset.index]===answer)b.classList.add('correct');
         }
-        if(kind===3&&good)main.querySelector('.foe').classList.add('cast');
+        duel.play(good);
         main.querySelector('#ad-feedback').textContent=good?(kind===3?'✨ Spell hit!':kind===2?'Collected '+ingredients()[(recipe+hits-1)%3]:'Correct!'):'Remember: '+brand+' → '+answer;
         const next=main.querySelector('#ad-next');next.hidden=false;next.textContent=last?(kind===2&&hits===3?'Brew':'Results'):'Next';
         next.onclick=last?finishRun:ask;next.focus();

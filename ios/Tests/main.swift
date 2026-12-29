@@ -59,8 +59,39 @@ for mode in QuestMode.allCases {
     let deck = mode.deck(catalog, day: 20000)
     precondition(deck.count == mode.count && Set(deck.map { $0.id }).count == mode.count)
 }
+for unit in Catalog.units {
+    let focused = catalog.focused([unit])
+    for mode in QuestMode.allCases {
+        let cards = mode.deck(focused, day: 20000)
+        precondition(cards.count == mode.count && cards.allSatisfy { $0.unit == unit })
+    }
+}
+let dual = catalog.focused([11,13])
+precondition(QuestMode.daily.deck(dual, day: 20000).allSatisfy { $0.unit == 11 })
+precondition(QuestMode.daily.deck(dual, day: 20001).allSatisfy { $0.unit == 13 })
+precondition(catalog.focused([]).cards.count == 280)
 let daily = QuestMode.daily.deck(catalog, day: 20000)
 precondition(daily.map { $0.id } == QuestMode.daily.deck(catalog, day: 20000).map { $0.id })
+var duel = Duel()
+var gear = Guild()
+gear.buy(.ember)
+precondition(gear.purchases.isEmpty)
+for _ in 1...3 { duel.strike(true, with: gear) }
+precondition(duel.wins == 1 && duel.best == 3 && duel.damage == 14)
+duel.strike(false, with: gear)
+precondition(duel.combo == 0 && duel.health == 30 && duel.wounds == 1)
+gear.credit("first", 28)
+gear.credit("second", 24)
+for item in BattleGear.allCases { gear.buy(item); gear.buy(item) }
+precondition(gear.coins == 0 && gear.purchases.count == 3)
+duel.strike(true, with: gear)
+precondition(duel.health == 17)
+for _ in 1...2 { duel.strike(false, with: gear) }
+precondition(duel.health == 17)
+duel.strike(false, with: gear)
+precondition(duel.health == 30)
+for _ in 1...3 { duel.strike(true, with: gear) }
+precondition(duel.wounds == 0 && duel.damage == 23)
 var shop = Adventure()
 shop.finish(.potion, hits: 2, route: 0, day: 1)
 precondition(shop.recipes == 0)

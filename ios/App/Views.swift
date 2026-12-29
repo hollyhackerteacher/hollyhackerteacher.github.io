@@ -1,6 +1,32 @@
 import SwiftUI
 
+private struct UnitPicker: View {
+    let catalog: Catalog
+    @Binding var selection: Set<Int>
+
+    var body: some View {
+        DisclosureGroup {
+            Button("All units") { selection.removeAll() }
+            ForEach(Catalog.units, id: \.self) { id in
+                let count = catalog.cards.filter { $0.unit == id }.count
+                Toggle("\(Catalog.unitName(id)) · \(count)", isOn: Binding(
+                    get: { selection.contains(id) },
+                    set: { on in
+                        if on { selection.insert(id) } else { selection.remove(id) }
+                    }))
+            }
+            Text("Choose one or more units for this session. Solo adventures, mixed challenges, flashcards and reviews use these cards. Daily Mystery rotates through your picks. Clear the selection for all units.").font(.caption)
+        } label: {
+            VStack(alignment: .leading) {
+                Text("Choose units · \(catalog.focused(selection).cards.count) cards").bold()
+                Text(selection.isEmpty ? "All units" : selection.sorted().map(Catalog.unitName).joined(separator: ", ")).font(.caption)
+            }
+        }
+    }
+}
+
 struct World: View {
+    @State private var units = Set<Int>()
     let catalog: Catalog
     @EnvironmentObject var store: Store
 
@@ -9,11 +35,13 @@ struct World: View {
             List {
                 let progress = store.progress
                 let mastered = catalog.cards.filter { progress.stage($0) == 3 }.count
-                let due = catalog.cards.filter { (progress.records[String($0.id)]?.due ?? Int.max) <= milliseconds() }
+                let focused = catalog.focused(units)
+                let due = focused.cards.filter { (progress.records[String($0.id)]?.due ?? Int.max) <= milliseconds() }
                 Banner(title: "Apothecary Quest", subtitle: "\(mastered) of \(catalog.cards.count) mastered · \(progress.streak) day streak")
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                UnitPicker(catalog: catalog, selection: $units)
                 NavigationLink {
-                    AdventureShop(catalog: catalog)
+                    AdventureShop(catalog: catalog, units: $units)
                 } label: {
                     VStack(alignment: .leading) {
                         Image("Apothecary").resizable().scaledToFit().frame(maxHeight: 320).clipShape(RoundedRectangle(cornerRadius: 14))
@@ -27,10 +55,10 @@ struct World: View {
                     if !guild.equippedCostume.isEmpty || !guild.equippedCompanion.isEmpty {
                         Label([guild.equippedCostume, guild.equippedCompanion].filter { !$0.isEmpty }.joined(separator: " · ").capitalized, systemImage: "person.crop.circle")
                     }
-                    NavigationLink("Grand Arena", destination: Arena(catalog: catalog))
-                    NavigationLink("Study library", destination: StudyLibrary(catalog: catalog))
+                    NavigationLink("Grand Arena", destination: Arena(catalog: catalog, units: units).id(units))
+                    NavigationLink("Study library", destination: StudyLibrary(catalog: focused))
                     NavigationLink("Enchanted garden & coin shop", destination: EnchantedGarden(catalog: catalog))
-                    NavigationLink("Wardrobe & companions", destination: Wardrobe(catalog: catalog))
+                    NavigationLink("Battle gear & wardrobe", destination: Wardrobe(catalog: catalog))
                 }
                 Section("Today") {
                     SyncStatus()
@@ -41,7 +69,7 @@ struct World: View {
                         Label("Review due cards (\(due.count))", systemImage: "clock.arrow.circlepath")
                     }.disabled(due.isEmpty)
                     NavigationLink {
-                        Round(cards: catalog.cards, pool: catalog.cards, mode: "facts", count: 8)
+                        Round(cards: focused.cards, pool: catalog.cards, mode: "facts", count: 8)
                     } label: {
                         Label("Mixed challenge", systemImage: "shuffle")
                     }
@@ -113,7 +141,187 @@ struct Village: View {
     }
 }
 
+private extension Duel {
+    @MainActor mutating func play(_ good: Bool, store: Store) {
+        strike(good, with: store.progress.guild)
+        guard health == 0, !store.isPreview else { return }
+        let id = "duel-" + Guild.date
+        guard !store.progress.guild.awards.contains(where: { $0.id == id }) else { return }
+        store.editGuild { $0.credit(id, 4) }
+        bounty = true
+    }
+}
+
+private struct BattleTrail: View {
+    let wave: Int, distance: Double, hp: Int
+    let resolved: Bool, landed: Bool, ember: Bool
+    let pet: String, foe: String
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var start = Date()
+    private static let mage = [".......aa....","......aaaa...",".....aaaaaa..","....aaabba...","...aabbbbb...","..abbbbbbbb..",".ccccccccccc.","...addddddd..","...adddeded..","...abddddd...","..aabccccb...","..abbbaabbbc.",".aabbbccba...",".abbbbaabb...","aabbbbbbbbb..","...dd...dd..."]
+    private static let inks: [Character: Color] = [
+        "a": .indigo, "b": Color(red:0.7, green:0.46, blue:1), "c": .yellow,
+        "d": Color(red:0.12, green:0.07, blue:0.22), "e": .mint
+    ]
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced)) { tick in
+            Canvas { context, size in
+                let t = reduced ? 2.0 : max(0, tick.date.timeIntervalSince(start))
+                context.scaleBy(x: size.width / 360, y: size.height / 158)
+                render(context, t)
+            }
+        }.aspectRatio(360.0 / 158, contentMode: .fit).accessibilityHidden(true)
+    }
+
+    private func render(_ original: GraphicsContext, _ t: Double) {
+        var ctx = original
+        func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: Color) {
+            ctx.fill(Path(CGRect(x:x,y:y,width:w,height:h)), with: .color(color))
+        }
+        func dot(_ x: Double, _ y: Double, _ r: Double, _ color: Color) {
+            ctx.fill(Path(ellipseIn: CGRect(x:x-r,y:y-r,width:r*2,height:r*2)), with: .color(color))
+        }
+        func icon(_ symbol: String, _ x: Double, _ y: Double, _ size: Double) {
+            ctx.draw(Text(symbol).font(.system(size:size)), at: CGPoint(x:x,y:y))
+        }
+        func clamp(_ n: Double) -> Double { min(1,max(0,n)) }
+        let walk = resolved ? 0 : 1 - clamp(t / (hp == 30 ? 1.35 : 0.65))
+        let slide = walk * walk * (hp == 30 ? 190 : 48)
+        let camera = distance - slide
+        let launch = resolved ? sin(Double.pi * clamp(t/0.42)) : 0
+        let impact = resolved ? sin(Double.pi * clamp((t-0.36)/0.31)) : 0
+        let hero = 84 - 42*walk + (landed ? 21*launch : -13*impact)
+        let enemy = 278 + slide + (landed ? 16*impact : -42*launch)
+        let sky: [Color] = [.cyan,.orange,.purple,.mint]
+        let gradient = Gradient(colors:[Color(red:0.08,green:0.1,blue:0.26),sky[(wave-1)%4]])
+        ctx.fill(Path(CGRect(x:0,y:0,width:360,height:158)),
+                 with:.linearGradient(gradient,startPoint:.zero,endPoint:CGPoint(x:0,y:122)))
+        for i in 0..<42 {
+            dot(Double(i*83%360),Double(i*i*13%80),1+0.55*sin(2*t+Double(i)),.white.opacity(0.6))
+        }
+        dot(233,41,21,.yellow.opacity(0.2))
+        dot(233,41,16,Color(red:1,green:0.95,blue:0.7))
+        let forest = [Color(red:0.25,green:0.27,blue:0.46),Color(red:0.13,green:0.21,blue:0.35),Color(red:0.04,green:0.16,blue:0.22)]
+        for layer in 0..<3 {
+            let stride = [82.0,52,73][layer]
+            let base = Double(96+layer*11)
+            let offset = camera * [0.12,0.34,0.8][layer]
+            let color = forest[layer]
+            for i in -1...10 {
+                let x = Double(i)*stride - offset.truncatingRemainder(dividingBy:stride)
+                let seed = (Double(i)+floor(offset/stride))*34 + Double(layer)
+                let h = 30 + abs(sin(seed))*55
+                if layer == 0 { dot(x,base+33,h,color); continue }
+                rect(x-3,base-h*0.6,6,h*0.65,color)
+                for j in 0..<3 {
+                    let y = base-h+Double(j)*h*0.21
+                    let w = Double((j+2)*7)
+                    var pine = Path()
+                    pine.move(to:CGPoint(x:x,y:y))
+                    pine.addLine(to:CGPoint(x:x-w,y:y+h*0.45))
+                    pine.addLine(to:CGPoint(x:x+w,y:y+h*0.45))
+                    pine.closeSubpath()
+                    ctx.fill(pine,with:.color(color))
+                }
+            }
+        }
+        rect(0,112,360,46,Color(red:0.06,green:0.21,blue:0.22))
+        rect(0,122,360,23,Color(red:0.38,green:0.33,blue:0.41))
+        for i in 0..<40 {
+            let x = (Double(i*37)-camera+40000).truncatingRemainder(dividingBy:400)-12
+            rect(x,Double(124+i*11%20),10,2,.white.opacity(0.24))
+            rect(x,Double(146+i%9),6,3,.mint.opacity(0.5))
+            dot(x,110+9*sin(t+Double(i)),1.5,.yellow)
+        }
+        for x in [hero,enemy] {
+            ctx.fill(Path(ellipseIn:CGRect(x:x-26,y:128,width:52,height:10)),with:.color(.black.opacity(0.45)))
+        }
+        let step = walk > 0 ? sin(18*t) : 0
+        let y = 82 - 3*abs(step) + 1.5*sin(t*3)
+        for (j,row) in Self.mage.enumerated() {
+            for (i,pixel) in row.enumerated() {
+                guard let color = Self.inks[pixel] else { continue }
+                let foot = j == 15 ? step * (i < 6 ? -5 : 5) : 0
+                rect(hero-20+Double(i*3)+foot,y+Double(j*3),3.2,3.2,color)
+            }
+        }
+        if !pet.isEmpty { icon(pet,hero-34,y+30,23) }
+        let tint: Color = ember ? .orange : .mint
+        rect(hero+21,y+20,3,28,.yellow)
+        dot(hero+22,y+19,8,tint.opacity(0.35))
+        dot(hero+22,y+19,4,tint)
+        if hp > 0 || t < 0.45 { icon(foe,enemy,106+4*sin(t*3),48+7*impact) }
+        else { icon("💥",enemy,104,37) }
+        if resolved && t < 0.75 {
+            let from = landed ? hero+22 : enemy
+            let to = landed ? enemy : hero
+            for i in 0..<10 {
+                let f = clamp((t-0.1-Double(i)*0.012)/0.32)
+                dot(from+(to-from)*f,103-27*sin(Double.pi*f),8-Double(i)*0.68,landed ? tint : .pink)
+                if impact > 0 {
+                    let a = Double(i*5)
+                    dot(to+36*impact*cos(a),105+33*impact*sin(a),3,.yellow)
+                }
+            }
+        }
+    }
+}
+
+private struct BattleScene: View {
+    let duel: Duel
+    let resolved: Bool
+    @EnvironmentObject private var store: Store
+    private let places = ["Moonfen", "Ember Ridge", "Violet Vale", "Spirit Wood"]
+    private let enemies = ["🐍", "🦂", "🐲", "👻"]
+    private let names = ["Bog viper", "Stinger", "Wyrm", "Wisp"]
+    private var landed: Bool { duel.damage > 0 }
+    private var wave: Int { duel.wins + (resolved && duel.health == 0 ? 0 : 1) }
+    private var guardLimit: Int { store.progress.guild.owns(.ward) ? 4 : 3 }
+    private var shield: Int {
+        let remaining = guardLimit - duel.wounds
+        return !resolved && remaining == 0 ? guardLimit : remaining
+    }
+    private var hp: Int { !resolved && duel.health == 0 ? 30 : duel.health }
+    private var message: String {
+        if !resolved { return duel.combo > 0 ? "Keep the combo going!" : "Answer correctly to cast a spell" }
+        if !landed { return shield == 0 ? "Guard broken! Enemy heals · Regroup" : "Miss! Counterattack · −1 guard" }
+        return (hp == 0 ? "Vanquished" : "Hit") + " · \(duel.damage) damage" + (duel.bounty ? " · +4 coins" : "")
+    }
+    var body: some View {
+        let enemy = (wave - 1) % enemies.count
+        let book = store.progress.guild
+        let pet = ["dragon":"🐉", "fox":"🦊", "owl":"🦉"][book.equippedCompanion] ?? ""
+        VStack(spacing: 6) {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("Guard \(shield)/\(guardLimit)")
+                    ProgressView(value: Double(shield), total: Double(guardLimit)).tint(.mint)
+                }
+                VStack(alignment: .trailing) {
+                    Text("\(names[enemy]) \(hp)/30")
+                    ProgressView(value: Double(hp), total: 30).tint(.pink)
+                }
+            }
+            BattleTrail(wave: wave, distance: resolved ? duel.distance - (hp == 0 || hp == 30 ? 190 : 48) : duel.distance, hp: hp, resolved: resolved,
+                        landed: landed, ember: book.owns(.ember), pet: pet, foe: enemies[enemy])
+                .id(resolved).padding(.horizontal, -12)
+            HStack {
+                Text("\(places[enemy]) · \(wave)")
+                Spacer()
+                Text("Combo ×\(duel.combo)")
+            }.foregroundColor(.mint)
+            Text(message).foregroundColor(.yellow)
+        }.font(.subheadline.bold()).foregroundColor(.white).padding(12)
+        .background(LinearGradient(colors: [Color(red: 0.04, green: 0.21, blue: 0.28),
+                                            Color(red: 0.2, green: 0.09, blue: 0.29)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct Round: View {
+    @State private var duel = Duel()
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     @State private var questions: [Question]
@@ -143,6 +351,7 @@ struct Round: View {
             VStack(alignment: .leading, spacing: 18) {
                 if index < questions.count {
                     let q = questions[index]
+                    BattleScene(duel: duel, resolved: selection != nil)
                     Text("Card \(index + 1) of \(questions.count)").font(.headline)
                     ProgressView(value: Double(event.answers), total: Double(questions.count))
                     Text(q.prompt).font(.system(.title2, design: .serif).bold())
@@ -151,6 +360,7 @@ struct Round: View {
                             guard selection == nil else { return }
                             selection = choice
                             let good = choice == q.answer
+                            duel.play(good, store: store)
                             event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown),
                                          last: index + 1 == questions.count)
                             store.answer(q, correct: good, event: event)
@@ -177,6 +387,7 @@ struct Round: View {
                     }
                 } else {
                     Banner(title: "Round complete", subtitle: "\(event.answers - event.missed.count) of \(event.answers) correct")
+                    Text(duel.summary).bold()
                     if event.mode == "boss" {
                         Text(event.missed.count * 10 <= event.answers ? "Guardian defeated!" : "Reach 90% to defeat the guardian.")
                     }
@@ -527,6 +738,7 @@ struct NewGoal: View {
 
 private struct AdventureShop: View {
     let catalog: Catalog
+    @Binding var units: Set<Int>
     @EnvironmentObject private var store: Store
     @State private var hatch: String?
     private var book: Adventure { store.progress.shopState }
@@ -558,15 +770,17 @@ private struct AdventureShop: View {
                 }
                 Text("Earn materials from study stars and first clears. Building keeps your stars.").font(.caption)
             }
+            UnitPicker(catalog: catalog, selection: $units)
             Section("Choose an adventure") {
+                let focused = catalog.focused(units)
                 ForEach(QuestMode.allCases) { mode in
                     NavigationLink {
                         if mode == .memory {
-                            PairGame(catalog: catalog)
+                            PairGame(catalog: focused)
                         } else if mode == .dungeon {
-                            DungeonDoors(catalog: catalog)
+                            DungeonDoors(catalog: focused)
                         } else {
-                            Expedition(catalog: catalog, mode: mode, route: recipe)
+                            Expedition(catalog: focused, mode: mode, route: recipe)
                         }
                     } label: {
                         VStack(alignment: .leading) {
@@ -648,6 +862,7 @@ private struct DungeonDoors: View {
 }
 
 private struct Expedition: View {
+    @State private var duel = Duel()
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -692,6 +907,7 @@ private struct Expedition: View {
                 else if brewing { cauldron }
                 else {
                     scene
+                    BattleScene(duel: duel, resolved: selection != nil)
                     question(questions[index])
                 }
             }.padding().frame(maxWidth: 620)
@@ -709,13 +925,7 @@ private struct Expedition: View {
 
     @ViewBuilder private var scene: some View {
         if mode == .dungeon {
-            let before = hits - (hit ? 1 : 0)
-            let enemy = min(2, before / 2)
-            Banner(title: Adventure.halls[route], subtitle: "\(enemy == 2 ? "Boss" : "Guard") · \(2 - before % 2 - (hit ? 1 : 0)) HP")
-            ZStack {
-                Text(Adventure.foes[route][enemy]).font(.system(size: 72)).offset(x: hit && !reduced ? 16 : 0)
-                if hit { Text("✨").font(.largeTitle).transition(reduced ? .identity : .move(edge: .leading)) }
-            }.frame(maxWidth: .infinity)
+            Text(Adventure.halls[route] + " · \(hits)/6 hits to unlock the vault").font(.headline)
         } else if mode == .potion {
             Banner(title: Adventure.potions[route], subtitle: customer + " · \(hits)/3 ingredients")
         } else if mode == .speed {
@@ -740,6 +950,7 @@ private struct Expedition: View {
                         selection = choice
                         if good { hits += 1 }
                     }
+                    duel.play(good, store: store)
                     let done = event.answers + 1 == questions.count || ((mode == .potion || mode == .dungeon) && won)
                     event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown), last: done)
                     store.answer(q, correct: good, event: event)
@@ -805,6 +1016,7 @@ private struct Expedition: View {
     private var result: some View {
         VStack(alignment: .leading, spacing: 18) {
             Banner(title: won ? "🏅 Adventure complete" : "Try another expedition", subtitle: "\(hits) of \(event.answers) correct")
+            Text(duel.summary).bold()
             if won && mode == .potion { Text(Adventure.effects[route]) }
             if won && mode == .dungeon { Text("🗝️ " + Adventure.halls[route] + " treasure recovered!") }
             if won && mode == .daily { Text("Today’s relic " + ["🪶","💍","🧭","🪬","🪞","💎","🪈"][day % 7]) }
@@ -907,7 +1119,11 @@ private struct PairGame: View {
 struct Arena: View {
     let catalog: Catalog
     @EnvironmentObject var store: Store
-    @State private var chosen: Set<Int> = []
+    @State private var chosen: Set<Int>
+    init(catalog: Catalog, units: Set<Int>) {
+        self.catalog = catalog
+        _chosen = State(initialValue: units)
+    }
     @State private var count = 10
     @State private var difficulty = "standard"
     @State private var selection = "mixed"
@@ -964,6 +1180,7 @@ struct StudyLibrary: View {
 }
 
 struct StudyPrompts: View {
+    @State private var duel = Duel()
     let items: [Catalog.Prompt]
     let mode: String
     @EnvironmentObject var store: Store
@@ -985,6 +1202,7 @@ struct StudyPrompts: View {
         Form {
             if index < items.count {
                 let item = items[index]
+                if mode != "definitions" { BattleScene(duel: duel, resolved: graded) }
                 Text(item.prompt).font(.headline)
                 if let concepts = item.concepts {
                     TextField("Your explanation", text: $draft, axis: .vertical).lineLimit(3...8)
@@ -1018,13 +1236,15 @@ struct StudyPrompts: View {
                     }
                 }
             } else {
+                if mode != "definitions" { Text(duel.summary) }
                 Text("Round complete · \(event.areas[mode == "clues" ? 9 : 16][0]) of \(items.count) correct")
             }
         }.navigationTitle("Study practice")
     }
-    private func grade(_ good: Bool) {
+    @MainActor private func grade(_ good: Bool) {
         guard !graded else { return }
         graded = true
+        if mode != "definitions" { duel.play(good, store: store) }
         right = good
         let area = mode == "clues" ? 9 : 16
         event.areas[area][1] += 1
@@ -1091,6 +1311,19 @@ struct Wardrobe: View {
     var body: some View {
         let book = store.progress.guild
         return List {
+            Section("Battle gear · \(book.coins) coins") {
+                Text("Defeat your first enemy each day for 4 coins. Earn more through mastery and quests. Each consecutive hit adds 2 damage up to +10. A broken guard heals the enemy. Gear stays equipped and never changes your study score.")
+                ForEach(BattleGear.allCases, id: \.rawValue) { gear in
+                    Button {
+                        store.editGuild { $0.buy(gear) }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(gear.title)
+                            Text(book.owns(gear) ? "Equipped" : "Buy · \(gear.cost) coins").font(.caption)
+                        }
+                    }.disabled(book.owns(gear) || book.coins < gear.cost)
+                }
+            }
             Text("Pass a teacher village to unlock a permanent costume choice and a companion. Train companions with flashcards and completed rounds.")
             ForEach(book.passed.filter { catalog.regions.indices.contains($0) }, id: \.self) { id in
                 Section(catalog.regions[id].name) {

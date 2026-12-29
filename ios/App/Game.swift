@@ -17,6 +17,30 @@ struct Catalog: Decodable {
     let cards: [Card]
 }
 
+extension Card {
+    var unit: Int { quest < 10 ? 0 : quest }
+}
+
+extension Catalog {
+    static let units = [0,10,11,12,13,14,15]
+    static func unitName(_ id: Int) -> String {
+        switch id {
+        case 0: return "Anti-infectives"
+        case 10: return "CNS"
+        case 11: return "Pain"
+        case 12: return "Cardiovascular"
+        case 13: return "Respiratory"
+        case 14: return "Hormone & endocrine"
+        default: return "Miscellaneous medicine"
+        }
+    }
+    func focused(_ units: Set<Int>) -> Catalog {
+        let subset = cards.filter { units.contains($0.unit) }
+        guard !subset.isEmpty else { return self }
+        return Catalog(definitions: definitions, cases: cases, clues: clues, regions: regions, cards: subset)
+    }
+}
+
 struct Region: Decodable, Identifiable {
     let id: Int
     let name, icon, story: String
@@ -212,6 +236,57 @@ struct ArenaConfig: Codable {
     }
 }
 
+enum BattleGear: String, CaseIterable {
+    case ember, ward, prism
+    var cost: Int {
+        switch self { case .ember: return 12; case .ward: return 16; case .prism: return 24 }
+    }
+    var title: String {
+        switch self {
+        case .ember: return "🔥 Ember wand · +3 damage"
+        case .ward: return "🛡️ Moon shield · +1 guard"
+        case .prism: return "💎 Prism ring · +6 damage from combo 3"
+        }
+    }
+}
+
+extension Guild {
+    func owns(_ gear: BattleGear) -> Bool { purchases.contains { $0.item == gear.rawValue } }
+    mutating func buy(_ gear: BattleGear) {
+        guard !owns(gear), coins >= gear.cost else { return }
+        purchases.append(Purchase(id: "gear-" + gear.rawValue, item: gear.rawValue))
+    }
+}
+
+struct Duel {
+    var health = 30, wounds = 0, combo = 0, best = 0, wins = 0, damage = 0
+    var distance = 190.0
+    var bounty = false
+    var summary: String { "\(wins) defeated · Best combo ×\(best)" }
+
+    mutating func strike(_ good: Bool, with book: Guild) {
+        bounty = false
+        if health == 0 { health = 30 }
+        let limit = book.owns(.ward) ? 4 : 3
+        if wounds >= limit { wounds = 0 }
+        if good {
+            combo += 1
+            best = max(best, combo)
+            damage = 10 + 2 * min(combo - 1, 5)
+            if book.owns(.ember) { damage += 3 }
+            if book.owns(.prism) && combo >= 3 { damage += 6 }
+            health = max(0, health - damage)
+            if health == 0 { wins += 1 }
+        } else {
+            combo = 0
+            damage = 0
+            wounds += 1
+            if wounds == limit { health = 30 }
+        }
+        distance += health == 0 || health == 30 ? 190 : 48
+    }
+}
+
 struct Guild: Codable, Equatable {
     struct Award: Codable, Equatable { let id: String; let coins: Int }
     struct Purchase: Codable, Equatable { let id, item: String }
@@ -235,7 +310,12 @@ struct Guild: Codable, Equatable {
         return f.string(from: Date())
     }
     var coins: Int {
-        max(0, awards.reduce(0) { $0 + $1.coins } - purchases.reduce(0) { $0 + (Self.prices[$1.item] ?? 0) })
+        let earned = awards.reduce(0) { $0 + $1.coins }
+        let spent = purchases.reduce(0) { subtotal, purchase in
+            let price = Self.prices[purchase.item] ?? BattleGear(rawValue: purchase.item)?.cost ?? 0
+            return subtotal + price
+        }
+        return max(0, earned - spent)
     }
     mutating func credit(_ id: String, _ coins: Int) {
         if !awards.contains(where: { $0.id == id }) { awards.append(Award(id: id, coins: coins)) }
@@ -340,14 +420,17 @@ enum QuestMode: Int, CaseIterable, Identifiable {
     var title: String { ["⏳ Speed Round", "🎴 Memory Match", "⚗️ Potion Rush", "⚔️ Dungeon Run", "📖 Relaxed Study", "🔮 Daily Mystery"][id] }
     var hint: String {
         ["Beat your best in 45 seconds", "Find four brand and generic pairs", "Gather ingredients and brew an order",
-         "Defeat two guards and a boss", "Get three of six at your own pace", "Four hits for today’s relic"][id]
+         "Land six hits to open the vault", "Get three of six at your own pace", "Four hits for today’s relic"][id]
     }
     var goal: Int { [1, 4, 3, 6, 3, 4][id] }
     var count: Int { [10, 4, 8, 10, 6, 6][id] }
 
     func deck(_ catalog: Catalog, day: Int) -> [Card] {
         if self == .daily {
-            let pool = catalog.cards.filter { $0.quest == 10 + day % 6 }
+            let available = Set(catalog.cards.map(\.unit)).sorted()
+            guard !available.isEmpty else { return [] }
+            let units = available == Catalog.units ? Array(available.dropFirst()) : available
+            let pool = catalog.cards.filter { $0.unit == units[day % units.count] }
             return (0..<count).map { pool[(day + $0) % pool.count] }
         }
         var used = Set<String>()

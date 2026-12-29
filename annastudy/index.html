@@ -54,6 +54,15 @@ textarea{display:block;width:min(100%,42rem);font:inherit;color:var(--ink);backg
 #child-preview iframe{width:100%;flex:1;min-height:0;border:0}
 body:has(#child-preview[open]){overflow:hidden}
 .preview-game footer{display:none}
+.duel{color:#fff;background:radial-gradient(ellipse at bottom,#345574,transparent 72%),linear-gradient(115deg,#102c40,#291840);padding:12px;border:1px solid #cba05a;border-radius:16px;text-align:center;overflow:hidden;font-size:.9rem}
+.duel>div{display:flex;justify-content:space-between;align-items:center;position:relative}
+.duel i{width:46%;height:8px;border-radius:8px;background:linear-gradient(90deg,#46edd2 var(--fill),#080c22 var(--fill));margin-top:5px}
+.duel i+i{background:linear-gradient(90deg,#ff928a var(--fill),#080c22 var(--fill));transform:scaleX(-1)}
+.duel canvas{width:calc(100% + 24px);margin:9px -12px 6px;display:block;max-height:285px;object-fit:cover}
+.duel .trail-hud{color:#a2ece2;margin-bottom:4px;gap:.5rem}
+.duel strong{color:#ffe19a}
+.duel+h2{margin-top:.55em}
+@media(max-width:600px){.panel:has(.duel){padding:8px;border:none;background:transparent}.duel{margin:0 -8px}}
 </style>
 <link rel="stylesheet" href="./adventure.css">
 </head>
@@ -250,10 +259,51 @@ function questCards() {
       <button data-quest="${i}" aria-label="Enter ${title}">Enter quest</button></article>`;
     }).join('');
 }
+const studyUnits=[0,10,11,12,13,14,15];
+const unitName=id=>id===0?'Anti-infectives':teacherSets[id-10].label.replace(/ unit$/,'');
+const focusUnits=new Set();
+const unitOf=d=>d.quest<10?0:d.quest;
+function focusCards(){
+  return focusUnits.size?drugs.filter(d=>focusUnits.has(unitOf(d))):drugs;
+}
+function adventurePool(day){
+  if(!focusUnits.size||focusUnits.size===studyUnits.length)return drugs.filter(d=>d.quest===10+day%6);
+  const ids=studyUnits.filter(id=>focusUnits.has(id));
+  return drugs.filter(d=>unitOf(d)===ids[day%ids.length]);
+}
+function unitButton(){
+  const label=focusUnits.size?[...focusUnits].map(unitName).join(', '):'All units';
+  return `<button id="unit-focus">Choose units · ${esc(label)} (${focusCards().length} cards)</button>`;
+}
+function chooseUnits(back){
+  stopWorld();
+  main.innerHTML=`<section class="panel"><h2>Choose units</h2>
+    <p>Focus solo adventures, mixed challenges and due reviews for this session. You can still visit any village. Daily Mystery rotates through your picks.</p>
+    <fieldset><legend>Study one or more units</legend>
+    ${studyUnits.map(id=>`<label class="check-row"><input type="checkbox" value="${id}" ${focusUnits.has(id)?'checked':''}> ${esc(unitName(id))} · ${drugs.filter(d=>unitOf(d)===id).length}</label>`).join('')}
+    </fieldset><p role="status" id="unit-count"></p>
+    <div class="row"><button class="primary" id="apply-units">Apply</button><button id="all-units">All units</button><button id="cancel-units">Cancel</button></div></section>`;
+  const fields=[...main.querySelectorAll('fieldset input')];
+  const chosen=()=>fields.filter(f=>f.checked).map(f=>Number(f.value));
+  function update(){
+    const ids=chosen();
+    main.querySelector('#unit-count').textContent=ids.length?
+      drugs.filter(d=>ids.includes(unitOf(d))).length+' cards selected':'All units · '+drugs.length+' cards';
+  }
+  fields.forEach(f=>f.onchange=update);
+  main.querySelector('#all-units').onclick=()=>{fields.forEach(f=>f.checked=false);update()};
+  main.querySelector('#cancel-units').onclick=back;
+  main.querySelector('#apply-units').onclick=()=>{
+    focusUnits.clear();
+    for(const id of chosen())focusUnits.add(id);
+    back();
+  };
+  update();focusTitle();
+}
 function home() {
   if(!childPreview && (!sessionToken || !accountId))return openAccount();
   rank();
-  const waiting = drugs.filter(due).length;
+  const waiting = focusCards().filter(due).length;
   main.innerHTML = `
     ${practiceSession?'<p role="status">Practice session · Progress resets on your next sign-in.</p>':''}
     <section class="panel harbor-map" aria-label="Village houses and boat routes">
@@ -271,21 +321,26 @@ function home() {
     <footer>Course-packet practice · <a href="?parent">Parent portal</a> · <a href="?teacher">Teacher portal</a> · <a href="guide.html">Student and parent guide</a> · <a href="privacy.html">Privacy notice</a> · Questions or feature requests: <a href="mailto:davidbowmanbyu@gmail.com">davidbowmanbyu@gmail.com</a></footer>`;
   rank();
   main.querySelectorAll('[data-quest]').forEach(btn => btn.onclick = () => quest(Number(btn.dataset.quest)));
-  document.querySelector('#review').onclick = () => start(drugs.filter(due).slice(0,8), 'review', 'Due review');
+  document.querySelector('#review').onclick = () => start(focusCards().filter(due).slice(0,8), 'review', 'Due review');
   document.querySelector('#boss').onclick = bossDesk;
   document.querySelector('#definitions').onclick = () => start(definitions,'definitions','Explain in your own words');
   document.querySelector('#cases').onclick = () => start(pharmacyCases,'cases','Pharmacy cases');
-  document.querySelector('#mixed').onclick = () => start(mix(drugs).slice(0,8), 'facts', 'Mixed challenge');
+  document.querySelector('#mixed').onclick = () => start(mix(focusCards()).slice(0,8), 'facts', 'Mixed challenge');
   document.querySelector('#garden').onclick = openGarden;
   document.querySelector('#share-teacher')?.addEventListener('click',()=>openTeacherSharing());
   document.querySelector('#mentor-shortcut').onclick = mentorDesk;
   mountWorld();
   if(window.QuestAdventure)QuestAdventure.mount();
+  main.insertAdjacentHTML('afterbegin',unitButton());
+  main.querySelector('#unit-focus').onclick=()=>chooseUnits(home);
 }
 function focusTitle() {
   const title = main.querySelector('h2');
   title.tabIndex = -1;
-  title.focus();
+  if(main.querySelector('.duel')){
+    title.focus({preventScroll:true});
+    main.querySelector('.duel').scrollIntoView({block:'start'});
+  }else title.focus();
 }
 function quest(i) {
   stopWorld();
@@ -379,9 +434,11 @@ function next() {
     .slice(0,mode==='boss'&&round.bossConfig?.difficulty==='easy'?1:3);
   const options = mix([correct[0],...distractors]);
   main.innerHTML = `<button id="back">← ${mode==='boss'?'Leave test':'Leave round'}</button><section class="panel"><p class="muted">${esc(round.title)} · ${queue.length+1} left</p>
-    <h2>${esc(prompt)}</h2>${mode==='cases'?'<p class="muted">Fictional pharmacy case for study practice.</p>':''}${mode==='boss'&&round.bossConfig?.difficulty==='easy'&&current.drug?'<p class="muted">Hint: '+esc(current.drug.section||current.drug.category)+'</p>':''}<div class="answers">${options.map((value,i)=>`<button data-answer="${i}">${esc(value)}</button>`).join('')}</div>
+    <div class="duel"></div><h2>${esc(prompt)}</h2>${mode==='cases'?'<p class="muted">Fictional pharmacy case for study practice.</p>':''}${mode==='boss'&&round.bossConfig?.difficulty==='easy'&&current.drug?'<p class="muted">Hint: '+esc(current.drug.section||current.drug.category)+'</p>':''}<div class="answers">${options.map((value,i)=>`<button data-answer="${i}">${esc(value)}</button>`).join('')}</div>
     <p id="feedback" role="status"></p><button class="primary" id="next" hidden>${queue.length ? 'Next question' : 'See results'}</button></section>`;
   document.querySelector('#back').onclick = () => mode==='boss' ? bossDesk() : round.questIndex === undefined ? home() : quest(round.questIndex);
+  round.duel ||= new Duel(extras.purchases);
+  round.duel.draw();
   document.querySelector('#next').onclick = next;
   main.querySelectorAll('[data-answer]').forEach(btn => btn.onclick = () => answer(options[Number(btn.dataset.answer)], btn));
   focusTitle();
@@ -426,6 +483,7 @@ function answer(value, clicked) {
   if (selected) return;
   selected = true;
   const good = current.correct.includes(value);
+  round.duel.play(good);
   recordAttempt();
   if (mode === 'boss') {
     round.results.push({question:current,value,good});
@@ -433,7 +491,11 @@ function answer(value, clicked) {
     countAnswer(good);
     recordUsage();
     if (good) right++;
-    return next();
+    main.querySelectorAll('[data-answer]').forEach(b=>b.disabled=true);
+    const proceed=main.querySelector('#next');
+    proceed.hidden=false;
+    proceed.focus({preventScroll:true});
+    return;
   }
   const count = attempts.get(current) || 0;
   attempts.set(current,count+1);
@@ -460,7 +522,7 @@ function answer(value, clicked) {
     (current.explanation ? ' · '+current.explanation : '') + (!good && !count ? ' · This card will come back once.' : '');
   const nextButton = document.querySelector('#next');
   nextButton.hidden = false;
-  nextButton.focus();
+  nextButton.focus({preventScroll:true});
 }
 function finish() {
   recordUsage(true);
@@ -474,7 +536,7 @@ function finish() {
     focusTitle();
     return;
   }
-  main.innerHTML = `<section class="panel"><h2>Round complete</h2>${mentorNote(right===planned ? 'Order checked off. Nicely done, apprentice!' : 'I checked your order. Review the labels you missed and bring it back when you’re ready.')}<p><strong>${right} / ${planned}</strong> correct on the first try.</p>
+  main.innerHTML = `<section class="panel"><h2>Round complete</h2><p>${round.duel.summary}</p>${mentorNote(right===planned ? 'Order checked off. Nicely done, apprentice!' : 'I checked your order. Review the labels you missed and bring it back when you’re ready.')}<p><strong>${right} / ${planned}</strong> correct on the first try.</p>
   <p class="muted">${misses ? misses+' missed '+(misses===1?'card came':'cards came')+' back for another try.' : 'Every card cleared on the first try.'} ${mastered()} of ${drugs.length} drugs mastered.</p>
   ${earnedSeeds() > round.startingSeeds ? `<p>🌱 Seeds earned this round <strong>${earnedSeeds()-round.startingSeeds}</strong></p>` : ''}
   <p>${earnedSeeds()} total seeds earned · ${availableSeeds()} available</p>
@@ -562,15 +624,15 @@ function paintMentor() {
 }
 function mentorDesk() {
   stopWorld();
-  const next = drugs.find(due);
-  const suggested = drugs.find(d=>stage(d.id)===0);
+  const next = focusCards().find(due);
+  const suggested = focusCards().find(d=>stage(d.id)===0);
   main.innerHTML = `<section class="panel"><h2>Guild Mentor’s desk</h2>
     ${mentorNote(next ? 'There are labels waiting in your review tray. Let’s see what you remember.' : suggested ? 'I have a new order for you. Check the labels at '+quests[suggested.quest][0]+'.' : 'All the new labels have been delivered. You can take a mixed order while you wait for review.')}
     <div class="row"><button class="primary" id="mentor-order">Accept order</button><button id="mentor-boss">Take the boss test</button><button id="mentor-back">Return to village</button></div></section>`;
   document.querySelector('#mentor-order').onclick = () => {
-    if (next) start(drugs.filter(due).slice(0,8),'review','Mentor’s review order');
+    if (next) start(focusCards().filter(due).slice(0,8),'review','Mentor’s review order');
     else if (suggested) quest(suggested.quest);
-    else start(mix(drugs).slice(0,8),'facts','Mentor’s mixed order');
+    else start(mix(focusCards()).slice(0,8),'facts','Mentor’s mixed order');
   };
   document.querySelector('#mentor-back').onclick = home;
   document.querySelector('#mentor-boss').onclick = bossDesk;
@@ -1474,7 +1536,7 @@ if(parentView && !childPreview)setInterval(()=>heartbeat(parentToken),60000);
       box.querySelector('[data-coach-pattern]').textContent=pattern;
       if(!target){
         button.textContent='Start mixed practice';
-        action=()=>start(mix(drugs).slice(0,8),'facts','Mixed challenge');
+        action=()=>start(mix(focusCards()).slice(0,8),'facts','Mixed challenge');
       }else if(target.waiting){
         button.textContent='Review due cards';
         action=()=>start(drugs.filter(d=>target.areas.includes(d.quest)&&due(d)).slice(0,8),'review','Due review');
@@ -1501,8 +1563,8 @@ if(parentView && !childPreview)setInterval(()=>heartbeat(parentToken),60000);
 
 </script>
 <script src="./map.js"></script>
-<script src="./adventure.js?v=guild-2"></script>
-<script src="./expansion.js?v=guild-2"></script>
-<script src="./teacher.js?v=guild-2"></script>
+<script src="./adventure.js?v=guild-3-focus"></script>
+<script src="./expansion.js?v=guild-3-focus"></script>
+<script src="./teacher.js?v=guild-3-focus"></script>
 </body>
 </html>

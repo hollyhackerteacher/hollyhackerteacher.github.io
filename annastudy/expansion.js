@@ -341,7 +341,7 @@ function startConfiguredBoss(config){
 }
 bossDesk=function(preselected=[]){
   stopWorld();
-  if(!Array.isArray(preselected))preselected=[];
+  if(!Array.isArray(preselected))preselected=[...focusUnits];
   const available=[0,...teacherSets.map((_,i)=>i+10)];
   main.innerHTML=`<button id="back">← Villages</button><section class="panel"><h2>⚔️ Grand Arena</h2>
     <p>Choose one or several teacher sets, then set the challenge. Scores appear in the parent report.</p>

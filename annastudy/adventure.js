@@ -166,6 +166,7 @@ window.QuestAdventure=(()=>{
     });
   }
   function launch(kind,hall=0){
+    window.BattleUI?.reset();
     if(kind===1)return memory();
     const day=today(),daily=kind===5;
     const pool=daily?adventurePool(day):focusCards();
@@ -203,22 +204,26 @@ window.QuestAdventure=(()=>{
         hintUsed=true;owl.remove();
         [...main.querySelectorAll('[data-play=choice]')].filter(b=>b.textContent!==answer).slice(0,2).forEach(b=>b.disabled=true);
       };
-      const shown=Date.now();
+      const shown=Date.now(),pausedShown=window.BattleUI?.clock()||0;
+      let answered=false;
       if(kind===0){
-        const tick=()=>{const left=Math.ceil((deadline-Date.now())/1000);if(left<=0)return finishRun();main.querySelector('#seconds').textContent=left+'s';};
+        const tick=()=>{const left=Math.ceil((deadline-Date.now()+(window.BattleUI?.clock()||0))/1000);if(left<=0)return finishRun();main.querySelector('#seconds').textContent=left+'s';};
         const timer=setInterval(tick,200);stopWorld=()=>clearInterval(timer);tick();
       }
       bind('[data-play=choice]',i=>{
-        if(kind===0 && Date.now()>=deadline)return finishRun();
+        if(answered||window.BattleUI?.paused)return;
+        if(kind===0 && Date.now()>=deadline+(window.BattleUI?.clock()||0))return finishRun();
+        answered=true;
         owl?.remove();
         const good=options[i]===answer;
         count++;if(good)hits++;
         const last=count===deck.length||kind===3&&hits===6||kind===2&&hits===3;
-        record(card,good,prompt,answer,Date.now()-shown,last);
+        record(card,good,prompt,answer,Math.max(0,Date.now()-shown-((window.BattleUI?.clock()||0)-pausedShown)),last);
         for(const b of main.querySelectorAll('[data-play=choice]')){
           b.disabled=true;
           if(options[+b.dataset.index]===answer)b.classList.add('correct');
         }
+        if(!good)main.querySelector('[data-play=choice][data-index="'+i+'"]')?.classList.add('wrong');
         duel.play(good);
         main.querySelector('#ad-feedback').textContent=good?(kind===3?'✨ Spell hit!':kind===2?'Collected '+ingredients()[(recipe+hits-1)%3]:'Correct!'):'Remember: '+brand+' → '+answer;
         const next=main.querySelector('#ad-next');next.hidden=false;next.textContent=last?(kind===2&&hits===3?'Brew':'Results'):'Next';

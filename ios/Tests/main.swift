@@ -72,6 +72,52 @@ precondition(QuestMode.daily.deck(dual, day: 20001).allSatisfy { $0.unit == 13 }
 precondition(catalog.focused([]).cards.count == 280)
 let daily = QuestMode.daily.deck(catalog, day: 20000)
 precondition(daily.map { $0.id } == QuestMode.daily.deck(catalog, day: 20000).map { $0.id })
+
+// Solo rounds must keep the current card stable when an answer publishes progress.
+// Exercise first/last cards, early wins, misses and repeated input for every shared mode.
+for mode in [QuestMode.dungeon, .potion, .speed, .relaxed, .daily] {
+    let questions = mode.deck(catalog, day: 20000).map {
+        Question($0, pool: catalog.cards, mode: "names")
+    }
+    for pattern in 0..<3 {
+        var expedition = ExpeditionRound(mode: mode, questions: questions)
+        expedition.advance()
+        precondition(expedition.index == 0 && expedition.selection == nil)
+        var expectedHits = 0
+        while !expedition.event.completed {
+            let index = expedition.index
+            let q = expedition.question
+            let good = pattern == 0 || (pattern == 1 && index % 2 == 0)
+            let choice = good ? q.answer : q.choices.first { $0 != q.answer }!
+            precondition(expedition.submit(choice, elapsed: 2) == good)
+            if good { expectedHits += 1 }
+            // These are the values the view reads during observable store updates.
+            precondition(expedition.index == index && expedition.question.prompt == q.prompt)
+            precondition(expedition.hit == good && expedition.selection == choice)
+            precondition(expedition.hits == expectedHits && expedition.event.answers == index + 1)
+            precondition(expedition.event.missed.count == index + 1 - expectedHits)
+            precondition(expedition.submit(q.answer, elapsed: 2) == nil)
+            precondition(expedition.event.answers == index + 1 && expedition.hits == expectedHits)
+            let completed = expedition.event.completed
+            expedition.advance()
+            if completed {
+                // Results/Brew must leave the final answered card in bounds.
+                precondition(expedition.index == index && expedition.selection == choice)
+            } else {
+                precondition(expedition.index == index + 1 && expedition.selection == nil)
+                expedition.advance()
+                precondition(expedition.index == index + 1)
+            }
+            precondition(questions.indices.contains(expedition.index))
+        }
+        let earlyWin = (mode == .dungeon || mode == .potion) && expectedHits >= mode.goal
+        let expectedAnswers = earlyWin ? (pattern == 0 ? mode.goal : mode.goal * 2 - 1) : questions.count
+        precondition(expedition.event.answers == expectedAnswers)
+        precondition(expedition.won == (expectedHits >= mode.goal))
+    }
+}
+print("Solo adventure answer, advancement and completion regression checks passed.")
+
 var duel = Duel()
 var gear = Guild()
 gear.buy(.ember)

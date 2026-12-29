@@ -65,6 +65,7 @@ body:has(#child-preview[open]){overflow:hidden}
 @media(max-width:600px){.panel:has(.duel){padding:8px;border:none;background:transparent}.duel{margin:0 -8px}}
 </style>
 <link rel="stylesheet" href="./adventure.css">
+<link rel="stylesheet" href="./battle-ui.css?v=4">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to game</a>
@@ -217,7 +218,7 @@ function recordUsage(completed=false) {
 }
 function recordAttempt() {
   round.answers++;
-  if (document.visibilityState!=='hidden') round.activeMs+=Math.min(60000,performance.now()-round.questionShown);
+  if (document.visibilityState!=='hidden') round.activeMs+=Math.min(60000,Math.max(0,performance.now()-round.questionShown-((window.BattleUI?.clock()||0)-(round.pausedShown||0))));
 }
 function countAnswer(good) {
   const area=current.area ?? current.drug?.quest ?? (mode==='clues' ? quests.length-1 : quests.length);
@@ -395,6 +396,7 @@ function makeQuestion(drug, index, kind=mode) {
   return {prompt:'Choose the generic name for '+brand+'.',correct:[generic],pool:drugs.map(d=>d.generic)};
 }
 function start(group, kind, title, questIndex) {
+  window.BattleUI?.reset();
   stopWorld();
   mode = kind;
   round = {title, questIndex, id:newEventId(), answers:0, activeMs:0, activity:Array.from({length:quests.length+1},()=>[0,0]), startingSeeds:earnedSeeds(), factOffset:Math.floor(Math.random()*2)};
@@ -419,6 +421,7 @@ function next() {
   selected = false;
   if (!current) return finish();
   round.questionShown=performance.now();
+  round.pausedShown=window.BattleUI?.clock()||0;
   if (mode === 'definitions') return showDefinition();
   const {prompt, correct, pool} = current;
   let candidates=[...new Set(pool)].filter(value=>!correct.includes(value));
@@ -480,7 +483,7 @@ function advance(id) {
   scheduleSync();
 }
 function answer(value, clicked) {
-  if (selected) return;
+  if (selected || window.BattleUI?.paused) return;
   selected = true;
   const good = current.correct.includes(value);
   round.duel.play(good);
@@ -491,7 +494,8 @@ function answer(value, clicked) {
     countAnswer(good);
     recordUsage();
     if (good) right++;
-    main.querySelectorAll('[data-answer]').forEach(b=>b.disabled=true);
+    main.querySelectorAll('[data-answer]').forEach(b=>{b.disabled=true;if(current.correct.includes(b.textContent))b.classList.add('correct');});
+    if(!good)clicked?.classList.add('wrong');
     const proceed=main.querySelector('#next');
     proceed.hidden=false;
     proceed.focus({preventScroll:true});
@@ -1563,8 +1567,9 @@ if(parentView && !childPreview)setInterval(()=>heartbeat(parentToken),60000);
 
 </script>
 <script src="./map.js"></script>
-<script src="./adventure.js?v=guild-3-focus"></script>
-<script src="./expansion.js?v=guild-3-focus"></script>
+<script src="./adventure.js?v=immersive-4"></script>
+<script src="./expansion.js?v=immersive-4"></script>
 <script src="./teacher.js?v=guild-3-focus"></script>
+<script src="./battle-ui.js?v=4"></script>
 </body>
 </html>

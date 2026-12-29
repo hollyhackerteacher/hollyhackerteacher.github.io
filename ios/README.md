@@ -78,3 +78,24 @@ In-game nudges work without Apple credentials. To add lock-screen alerts:
 4. Before public release update App Store privacy disclosures for family
    content and device identifiers. Test both APNs environments and sign-out.
    Review support procedures for deleting progress and device registrations.
+
+## Immersive battles
+
+Dungeon Run, Potion Rush, Speed Round, Relaxed Study, Daily Mystery and card/Arena
+challenges use the shared native battlefield in `App/Battle.swift`. Questions and
+four spell choices overlay the forest, with live health, guard, combo and answer
+feedback. Navigation tabs stay hidden during combat. Pause offers Resume or Leave;
+Speed Round's countdown stops while paused. Accessibility text sizes and short portrait screens use a scrolling
+layout; the largest text sizes stack meters and spell choices vertically. Landscape
+places controls alongside the battlefield. Reduce Motion
+removes moving sprites and projectiles. Artwork provenance is in `ARTWORK.md`.
+
+When changing this screen, use the isolated practice account and check a correct
+answer, a miss, enemy defeat/reward, repeated input, next card and final results.
+Also check pause/resume, the timed round, long medication names, landscape, large
+text and the owl hint. Store and Quest rules remain in their existing owners.
+
+Build 4 carries this battle presentation and the Dungeon Run answer-state fix.
+The web game shares the forest/viper assets and uses `annastudy/battle-ui.js` and
+`battle-ui.css` for the overlay, spell feedback and pause dialog. Test both study
+and solo battles; paused time is excluded from the speed deadline and answer time.

@@ -1,0 +1,28 @@
+body.in-battle{background:#06152c;color:#fff0c7;overflow-x:hidden}
+.in-battle>header,.in-battle>#student-family{display:none}
+.in-battle #main{width:100%;max-width:none;padding:0;margin:0}
+.in-battle .solo{max-width:none;padding:0}
+.in-battle .combat-shell{box-sizing:border-box;margin:0 auto;border:0;border-radius:0;min-height:100svh;max-width:none;background:linear-gradient(#06152c22,#06152c44),url('./assets/battle/forest.png') center/cover fixed;display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:max(14px,env(safe-area-inset-top)) max(20px,calc((100vw - 620px)/2)) max(16px,env(safe-area-inset-bottom));color:#fff0c7}
+.combat-shell button,.combat-question{color:#fff0c7;background:linear-gradient(130deg,#201a3bfa,#0a142bf5);border:2px solid #efc977;border-radius:0;box-shadow:inset 0 0 0 3px #1c1836,inset 0 0 0 4px #efc97744;clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px)}
+.combat-shell button:hover{background:#34264f}.combat-shell button:focus-visible{outline:3px solid #27e6ce;outline-offset:3px;box-shadow:inset 0 0 0 4px #27e6ce}
+.combat-header{display:flex;align-items:center;justify-content:space-between;gap:12px;order:0;text-transform:uppercase;letter-spacing:1px}.combat-header button{min-width:44px;font-size:1.5rem;padding:2px 12px}.combat-header b{text-align:center}
+.combat-shell .combat-location{order:1;margin:0;color:#efc977;font-weight:650;font-size:.9rem}
+.combat-shell>.duel{display:contents}
+.combat-shell>.duel>div:first-child{order:2;font-size:.9rem;gap:16px}.combat-shell>.duel>div:nth-child(2){order:3;margin-top:-8px}
+.combat-shell>.duel canvas{order:5;width:100%;height:clamp(95px,24svh,190px);max-height:none;object-fit:contain;margin:0;flex:1;min-height:70px}
+.combat-shell>.duel .trail-hud{order:10;font-size:.8rem;color:#27e6ce}
+.combat-shell>.duel strong{order:6;color:#efc977;font-size:.9rem;text-align:center}
+.combat-question{order:4;text-align:center;padding:16px;font:700 clamp(1.1rem,3vw,1.45rem)/1.3 system-ui;margin:6px 0 0}
+.combat-shell .combat-spells{order:7;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}
+.combat-spells button{text-align:center;overflow-wrap:anywhere;font-weight:700;min-height:78px;padding:12px 8px;opacity:1!important}
+.combat-spells button::before{content:'✦';display:block;font-size:1.4rem;color:#efc977;margin-bottom:4px}.combat-spells button:nth-child(2)::before{content:'♨'}.combat-spells button:nth-child(3)::before{content:'≋'}.combat-spells button:nth-child(4)::before{content:'✧'}
+.combat-spells button.correct{background:#103c40!important;border-color:#27e6ce!important}.combat-spells button.correct::before{content:'✓';color:#27e6ce}.combat-spells button.wrong{background:#43192e!important;border-color:#ff477a!important}.combat-spells button.wrong::before{content:'×';color:#ff477a}
+.combat-shell .combat-feedback{order:8;margin:0;text-align:center;color:#fff0c7;font-size:.9rem}.combat-shell .combat-next{order:9;align-self:center;background:#102d38;border-color:#27e6ce;margin:0;min-width:140px}
+.combat-shell>progress,.combat-shell>.muted:not(.combat-location){display:none}.combat-shell>#owl-help{order:7;align-self:center}
+.combat-pause{color:#fff0c7;background:#15152e;border:2px solid #efc977;padding:28px;max-width:calc(100% - 32px);text-align:center}.combat-pause::backdrop{background:#020b21e8}.combat-pause button{display:block;margin:16px auto}
+@media(min-width:850px){.in-battle .combat-shell{padding-inline:max(24px,calc((100vw - 720px)/2))}}
+@media(max-height:700px){.combat-shell{gap:6px!important}.combat-question{padding:10px}.combat-spells button{min-height:60px;padding:8px}.combat-shell>.duel canvas{height:100px;flex:none}}
+@media(prefers-reduced-motion:reduce){.combat-shell *{scroll-behavior:auto!important;animation:none!important}}
+
+.combat-shell>p:not(.combat-location):not(.combat-feedback){order:5;text-align:center}.combat-shell .combat-feedback:empty{display:none}
+@media(max-width:360px){.combat-shell .combat-spells{grid-template-columns:1fr}}

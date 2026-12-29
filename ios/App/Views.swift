@@ -346,64 +346,54 @@ struct Round: View {
         _event = State(initialValue: usage)
     }
 
+    @State private var paused = false
+    @State private var pauseBegan: Date?
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                if index < questions.count {
-                    let q = questions[index]
-                    BattleScene(duel: duel, resolved: selection != nil)
-                    Text("Card \(index + 1) of \(questions.count)").font(.headline)
-                    ProgressView(value: Double(event.answers), total: Double(questions.count))
-                    Text(q.prompt).font(.system(.title2, design: .serif).bold())
-                    ForEach(q.choices, id: \.self) { choice in
-                        Button {
-                            guard selection == nil else { return }
-                            selection = choice
-                            let good = choice == q.answer
-                            duel.play(good, store: store)
-                            event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown),
-                                         last: index + 1 == questions.count)
-                            store.answer(q, correct: good, event: event)
-                            store.finishRound(event, pool: pool, village: dailyVillage)
-                        } label: {
-                            HStack {
-                                Text(choice).multilineTextAlignment(.leading)
-                                Spacer()
-                                if selection != nil && choice == q.answer {
-                                    Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
-                                } else if selection == choice {
-                                    Image(systemName: "xmark.circle.fill").foregroundColor(.red)
-                                }
-                            }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                        }.buttonStyle(.plain)
-                    }
-                    if let selection {
-                        Text(selection == q.answer ? "Correct!" : "Answer: \(q.answer)").bold()
-                        Button(event.completed ? "See results" : "Next card") {
-                            self.selection = nil
-                            index += 1
-                            shown = Date()
-                        }.buttonStyle(.borderedProminent).controlSize(.large)
-                    }
-                } else {
-                    Banner(title: "Round complete", subtitle: "\(event.answers - event.missed.count) of \(event.answers) correct")
+        Group {
+            if index < questions.count {
+                let q = questions[index]
+                BattleArena(duel: duel, title: event.mode == "boss" ? "Grand Arena" : "Study challenge",
+                            location: "Card \(index + 1) of \(questions.count)", progress: event.answers, goal: questions.count,
+                            prompt: q.prompt, choices: q.choices, selection: selection, answer: q.answer,
+                            feedback: selection == q.answer ? "Correct!" : "Remember: " + q.answer,
+                            nextTitle: event.completed ? "See results" : "Next card",
+                            choose: { choice in
+                    guard selection == nil, !paused else { return }
+                    let good = choice == q.answer
+                    selection = choice
+                    event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown),
+                                 last: index + 1 == questions.count)
+                    duel.play(good, store: store)
+                    store.answer(q, correct: good, event: event)
+                    store.finishRound(event, pool: pool, village: dailyVillage)
+                }, next: {
+                    index += 1
+                    selection = nil
+                    shown = Date()
+                }, paused: $paused)
+            } else {
+                BattleInterlude(title: "Challenge complete") {
+                    Image(systemName: "trophy.fill").font(.largeTitle).foregroundColor(.yellow)
+                    Text("Round complete").font(.title.bold())
+                    Text("\(event.answers - event.missed.count) of \(event.answers) correct").font(.headline)
                     Text(duel.summary).bold()
                     if event.mode == "boss" {
                         Text(event.missed.count * 10 <= event.answers ? "Guardian defeated!" : "Reach 90% to defeat the guardian.")
                     }
                     SyncStatus()
-                    if !event.missed.isEmpty {
-                        Text("Review these answers").font(.headline)
-                        ForEach(event.missed.indices, id: \.self) { i in
-                            let miss = event.missed[i]
-                            Text(miss.prompt)
-                            Text(miss.correct).bold().foregroundStyle(Color.guild)
-                        }
+                    ForEach(event.missed.indices, id: \.self) { i in
+                        Text(event.missed[i].prompt)
+                        Text(event.missed[i].correct).bold()
                     }
                     Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
                 }
-            }.padding().frame(maxWidth: 620)
-        }.id(index).navigationTitle("Challenge").navigationBarTitleDisplayMode(.inline)
+            }
+        }.navigationTitle("Challenge").navigationBarTitleDisplayMode(.inline)
+        .onChange(of: paused) { value in
+            if value { pauseBegan = Date() }
+            else if let began = pauseBegan { shown = shown.addingTimeInterval(Date().timeIntervalSince(began)); pauseBegan = nil }
+        }
     }
 }
 
@@ -869,10 +859,7 @@ private struct Expedition: View {
     let mode: QuestMode
     @State private var route: Int
     @State private var day: Int
-    @State private var questions: [Question]
-    @State private var event = Usage(mode: "names")
-    @State private var hits = 0
-    @State private var selection: String?
+    @State private var round: ExpeditionRound
     @State private var remaining = 45
     @State private var shown = Date()
     @State private var ended = false
@@ -893,92 +880,99 @@ private struct Expedition: View {
         let today = Adventure.today
         _day = State(initialValue: today)
         let cards = mode.deck(catalog, day: today)
-        _questions = State(initialValue: cards.map { Question($0, pool: catalog.cards, mode: "names") })
+        _round = State(initialValue: ExpeditionRound(mode: mode, questions: cards.map {
+            Question($0, pool: catalog.cards, mode: "names")
+        }))
     }
 
-    private var index: Int { event.answers - (selection == nil ? 0 : 1) }
-    private var won: Bool { hits >= mode.goal }
-    private var hit: Bool { selection != nil && selection == questions[index].answer }
+    @State private var paused = false
+    @State private var pauseBegan: Date?
+
+    private var battleTitle: String {
+        switch mode {
+        case .dungeon: return "Dungeon Run"
+        case .potion: return "Potion Rush"
+        case .speed: return "Speed Round"
+        case .daily: return "Daily Mystery"
+        default: return "Relaxed Study"
+        }
+    }
+    private var battleLocation: String {
+        switch mode {
+        case .dungeon: return Adventure.halls[route]
+        case .potion: return Adventure.potions[route]
+        case .speed: return "\(remaining)s left"
+        case .daily: return "Today’s relic"
+        default: return "At your own pace"
+        }
+    }
+    private var usesHits: Bool { mode == .dungeon || mode == .potion || mode == .daily }
+    private var owlAvailable: Bool {
+        mode == .dungeon && store.progress.shopState.decor & 8 != 0 && hintCard == nil && round.selection == nil
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if ended { result }
-                else if brewing { cauldron }
-                else {
-                    scene
-                    BattleScene(duel: duel, resolved: selection != nil)
-                    question(questions[index])
+        Group {
+            if ended || brewing {
+                BattleInterlude(title: battleTitle) {
+                    if ended { result } else { cauldron }
                 }
-            }.padding().frame(maxWidth: 620)
+            } else {
+                BattleArena(duel: duel, title: battleTitle, location: battleLocation,
+                            progress: usesHits ? round.hits : round.event.answers,
+                            goal: usesHits ? mode.goal : round.questions.count,
+                            prompt: round.question.prompt, choices: round.question.choices,
+                            selection: round.selection, answer: round.question.answer,
+                            feedback: round.hit ? positive : "Remember: " + round.question.answer,
+                            nextTitle: round.event.completed ? (mode == .potion && round.won ? "Brew" : "Results") : "Next card",
+                            hiddenChoices: hintCard == round.index ? Array(round.question.choices.filter { $0 != round.question.answer }.prefix(2)) : [],
+                            hintAvailable: owlAvailable, hint: { hintCard = round.index },
+                            choose: submit, next: advance, paused: $paused)
+            }
         }.navigationTitle(mode.title).navigationBarTitleDisplayMode(.inline)
+        .onChange(of: paused) { value in
+            if value { pauseBegan = Date() }
+            else if let began = pauseBegan { shown = shown.addingTimeInterval(Date().timeIntervalSince(began)); pauseBegan = nil }
+        }
         .task {
             guard mode == .speed else { return }
-            let deadline = Date().addingTimeInterval(45)
+            var seconds = 45.0
+            var previous = Date()
             while !Task.isCancelled && !ended {
-                remaining = max(0, Int(ceil(deadline.timeIntervalSinceNow)))
+                let now = Date()
+                if !paused { seconds -= now.timeIntervalSince(previous) }
+                previous = now
+                remaining = max(0, Int(ceil(seconds)))
                 if remaining == 0 { finish(); break }
                 try? await Task.sleep(nanoseconds: 150_000_000)
             }
         }
     }
 
-    @ViewBuilder private var scene: some View {
-        if mode == .dungeon {
-            Text(Adventure.halls[route] + " · \(hits)/6 hits to unlock the vault").font(.headline)
-        } else if mode == .potion {
-            Banner(title: Adventure.potions[route], subtitle: customer + " · \(hits)/3 ingredients")
-        } else if mode == .speed {
-            ProgressView("\(remaining)s left · \(hits) correct", value: Double(remaining), total: 45)
-        } else if mode == .daily {
-            Text("Today’s mystery · Four correct answers unlock a relic.").font(.headline)
+    private func submit(_ choice: String) {
+        guard !ended, !paused else { return }
+        let q = round.question
+        let answer = withAnimation(reduced ? nil : .spring()) {
+            round.submit(choice, elapsed: Date().timeIntervalSince(shown))
         }
+        guard let good = answer else { return }
+        duel.play(good, store: store)
+        store.answer(q, correct: good, event: round.event)
     }
 
-    private func question(_ q: Question) -> some View {
-        Group {
-            Text("Card \(index + 1) of \(questions.count)").font(.caption)
-            Text(q.prompt).font(.title2.bold())
-            if mode == .dungeon && store.progress.shopState.decor & 8 != 0 && hintCard == nil && selection == nil {
-                Button("🦉 Ask the owl") { hintCard = index }
-            }
-            ForEach(q.choices, id: \.self) { choice in
-                Button {
-                    guard selection == nil && !ended else { return }
-                    let good = choice == q.answer
-                    withAnimation(reduced ? nil : .spring()) {
-                        selection = choice
-                        if good { hits += 1 }
-                    }
-                    duel.play(good, store: store)
-                    let done = event.answers + 1 == questions.count || ((mode == .potion || mode == .dungeon) && won)
-                    event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown), last: done)
-                    store.answer(q, correct: good, event: event)
-                } label: {
-                    HStack {
-                        Text(choice).multilineTextAlignment(.leading)
-                        Spacer()
-                        if selection != nil && choice == q.answer { Image(systemName: "checkmark.circle.fill") }
-                        else if selection == choice { Image(systemName: "xmark.circle").foregroundColor(.red) }
-                    }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                }.buttonStyle(.plain)
-                    .disabled(hintCard == index && q.choices.filter { $0 != q.answer }.prefix(2).contains(choice))
-            }
-            if selection != nil {
-                Text(hit ? positive : "Remember: " + q.answer).bold()
-                Button(event.completed ? (mode == .potion && won ? "Brew" : "Results") : "Next card") {
-                    if event.completed {
-                        if mode == .potion && won { brewing = true }
-                        else { finish() }
-                    } else { selection = nil; shown = Date() }
-                }.buttonStyle(.borderedProminent)
-            }
+    private func advance() {
+        if round.event.completed {
+            if mode == .potion && round.won { brewing = true }
+            else { finish() }
+        } else {
+            round.advance()
+            shown = Date()
         }
     }
 
     private var positive: String {
         if mode == .dungeon { return "✨ Spell hit!" }
-        if mode == .potion { return "Collected " + ingredients[(route + hits + 2) % 3] }
+        if mode == .potion { return "Collected " + ingredients[(route + round.hits + 2) % 3] }
         return "Correct!"
     }
 
@@ -1006,23 +1000,25 @@ private struct Expedition: View {
     private func finish() {
         guard !ended else { return }
         ended = true
-        if mode == .speed && !event.completed && event.answers > 0 {
-            event.completed = true
-            store.recordRound(event)
+        if mode == .speed && !round.event.completed && round.event.answers > 0 {
+            round.event.completed = true
+            store.recordRound(round.event)
         }
-        store.updateAdventure { $0.finish(mode, hits: hits, route: route, day: day) }
+        store.updateAdventure { $0.finish(mode, hits: round.hits, route: route, day: day) }
     }
 
     private var result: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Banner(title: won ? "🏅 Adventure complete" : "Try another expedition", subtitle: "\(hits) of \(event.answers) correct")
+            Image(systemName: round.won ? "trophy.fill" : "sparkles").font(.largeTitle).foregroundColor(.yellow)
+            Text(round.won ? "Adventure complete" : "Try another expedition").font(.title.bold())
+            Text("\(round.hits) of \(round.event.answers) correct").font(.headline)
             Text(duel.summary).bold()
-            if won && mode == .potion { Text(Adventure.effects[route]) }
-            if won && mode == .dungeon { Text("🗝️ " + Adventure.halls[route] + " treasure recovered!") }
-            if won && mode == .daily { Text("Today’s relic " + ["🪶","💍","🧭","🪬","🪞","💎","🪈"][day % 7]) }
+            if round.won && mode == .potion { Text(Adventure.effects[route]) }
+            if round.won && mode == .dungeon { Text("🗝️ " + Adventure.halls[route] + " treasure recovered!") }
+            if round.won && mode == .daily { Text("Today’s relic " + ["🪶","💍","🧭","🪬","🪞","💎","🪈"][day % 7]) }
             if mode == .speed { Text("Personal best \(store.progress.shopState.speed)/10") }
-            ForEach(event.missed.indices, id: \.self) { i in
-                            let miss = event.missed[i]
+            ForEach(round.event.missed.indices, id: \.self) { i in
+                let miss = round.event.missed[i]
                 Text(miss.prompt + " → " + miss.correct)
             }
             Button("Done") { dismiss() }.buttonStyle(.borderedProminent)

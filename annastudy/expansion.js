@@ -1,5 +1,7 @@
 'use strict';
 // Additive game systems. The original numeric drug IDs and local storage keys stay intact.
+const battleViper=typeof Image==='undefined'?null:new Image();
+if(battleViper)battleViper.src='./assets/battle/viper.png';
 const extraKey='apothecary-expansion-v2';
 const battleGear=[
   {id:'ember',name:'🔥 Ember wand',cost:12,effect:'+3 damage on every hit'},
@@ -82,6 +84,8 @@ function walkTrail(canvas,{wave,action,foe,pet,ember,hp,distanceEnd}){
     const hero=84-42*walk+(action?21*launch:-13*impact);
     const enemy=278+slide+(action?16*impact:-42*launch);
     c.setTransform(2,0,0,2,0,0);
+    c.clearRect(0,0,360,158);
+    if(!canvas.closest('.combat-shell')){
     rect(0,0,360,158,sky);
     for(let i=0;i<42;i++)dot((i*83)%360,(i*i*13)%80,1+.55*Math.sin(t*2+i),'#fff5cf99');
     dot(233,41,21,'#fef4c933');dot(233,41,16,'#fff1b6');
@@ -107,6 +111,7 @@ function walkTrail(canvas,{wave,action,foe,pet,ember,hp,distanceEnd}){
       rect(x,146+i%9,6,3,'#329080');
       dot(x,110+9*Math.sin(t+i),1.5,'#ffed86');
     }
+    }
     for(const x of [hero,enemy]){c.fillStyle='#0c112774';c.beginPath();c.ellipse(x,133,26,5,0,0,7);c.fill()}
     const step=walk?Math.sin(18*t):0;
     const y=82-3*Math.abs(step)+1.5*Math.sin(t*3);
@@ -117,7 +122,10 @@ function walkTrail(canvas,{wave,action,foe,pet,ember,hp,distanceEnd}){
     rect(hero+21,y+20,3,28,'#e6ac66');
     const tint=ember?'#ff993c':'#66ffef';
     dot(hero+22,y+19,8,tint+'55');dot(hero+22,y+19,4,tint);
-    if(hp||t<.45)icon(foe,enemy,130+4*Math.sin(t*3),48+7*impact);
+    if(hp||t<.45){
+      if(canvas.closest('.combat-shell')&&(wave-1)%4===0&&battleViper?.complete&&battleViper.naturalWidth)c.drawImage(battleViper,enemy-38,66+4*Math.sin(t*3),76,76);
+      else icon(foe,enemy,130+4*Math.sin(t*3),48+7*impact);
+    }
     else icon('💥',enemy,122,37);
     if(!pending&&t<.75){
       const from=action?hero+22:enemy,to=action?enemy:hero;

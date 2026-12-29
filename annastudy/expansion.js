@@ -14,7 +14,7 @@ class Duel {
     this.maxGuard=this.gear.has('ward')?4:3;
     this.guard=this.maxGuard;
     this.hp=30;
-    this.combo=this.best=this.wins=0;
+    this.earned=this.xp=this.combo=this.best=this.wins=0;
     this.message='Answer correctly to cast a spell';
   }
   strike(good){
@@ -39,7 +39,22 @@ class Duel {
     if(!this.hp && award('duel-'+localDate(),4))this.message+=' · +4 coins';
     this.draw(good);
   }
-  get summary(){return this.wins+' defeated · Best combo ×'+this.best;}
+  beginTurn(){
+    this.balance=coins();
+    this.pet=extras.equippedCompanion;
+    this.training=extras.companionXp[this.pet]||0;
+  }
+  collect(){
+    const gold=Math.max(0,coins()-this.balance);
+    const xp=Math.max(0,(extras.companionXp[this.pet]||0)-this.training);
+    this.earned+=gold;this.xp+=xp;
+    window.BattleUI?.reward(gold,xp);
+  }
+  get summary(){
+    return '<span class="battle-loot">'+this.wins+' defeated · Best combo ×'+this.best+
+      '<br>+'+this.earned+' coins'+(this.xp?' · +'+this.xp+' companion XP':'')+
+      '<br>'+mastered()+' / '+drugs.length+' mastered</span>';
+  }
   draw(action){
     const node=main.querySelector('.duel');
     if(!node)return;
@@ -377,6 +392,7 @@ bossReport=function(){
     for(const id of config.villages)checkPass(id);
     saveExtras();
   }
+  round.duel.collect();
   const byVillage=config.villages.map(id=>({id,name:villageName(id),items:round.results.filter(r=>id===0?r.question.area<9:r.question.area===id)}));
   main.innerHTML=`<section class="panel"><h2>Battle complete</h2><p>${round.duel.summary}</p><p><strong>${right} of ${planned} correct · ${Math.round(score*100)}%</strong></p>
     <p>${score>=.9?earnedBossCoins?'Guardian defeated! You earned 10 garden coins.':'Guardian defeated! Today’s boss coin reward was already claimed.':'Practice the missed questions and try again.'}</p>
@@ -398,11 +414,13 @@ advance=function(id){
 };
 const oldFinish=finish;
 finish=function(){
+  round?.duel?.beginTurn();
   if(round?.answers)gainCompanion(Math.min(10,right));
   if(mode!=='boss' && round?.questIndex>=10 && planned){
     maybeCompleteDaily(round.questIndex,right/planned);
     if(right/planned>=.8)award('quest-'+localDate()+'-'+round.questIndex,3);
   }
+  if(mode!=='boss')round?.duel?.collect();
   oldFinish();
 };
 function openWardrobe(){

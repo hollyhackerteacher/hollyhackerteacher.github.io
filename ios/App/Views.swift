@@ -174,7 +174,7 @@ private struct BattleTrail: View {
     }
 
     private func render(_ original: GraphicsContext, _ t: Double) {
-        var ctx = original
+        let ctx = original
         func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: Color) {
             ctx.fill(Path(CGRect(x:x,y:y,width:w,height:h)), with: .color(color))
         }
@@ -364,9 +364,11 @@ struct Round: View {
                     selection = choice
                     event.record(q, correct: good, elapsed: Date().timeIntervalSince(shown),
                                  last: index + 1 == questions.count)
+                    let before = store.progress.guild
                     duel.play(good, store: store)
                     store.answer(q, correct: good, event: event)
                     store.finishRound(event, pool: pool, village: dailyVillage)
+                    duel.collect(from: before, to: store.progress.guild)
                 }, next: {
                     index += 1
                     selection = nil
@@ -377,7 +379,7 @@ struct Round: View {
                     Image(systemName: "trophy.fill").font(.largeTitle).foregroundColor(.yellow)
                     Text("Round complete").font(.title.bold())
                     Text("\(event.answers - event.missed.count) of \(event.answers) correct").font(.headline)
-                    Text(duel.summary).bold()
+                    BattleLoot(duel: duel)
                     if event.mode == "boss" {
                         Text(event.missed.count * 10 <= event.answers ? "Guardian defeated!" : "Reach 90% to defeat the guardian.")
                     }
@@ -956,8 +958,11 @@ private struct Expedition: View {
             round.submit(choice, elapsed: Date().timeIntervalSince(shown))
         }
         guard let good = answer else { return }
+        let before = store.progress.guild
         duel.play(good, store: store)
         store.answer(q, correct: good, event: round.event)
+        duel.collect(from: before, to: store.progress.guild)
+        if round.earnsOnAnswer { grantReward() }
     }
 
     private func advance() {
@@ -979,6 +984,7 @@ private struct Expedition: View {
     private var cauldron: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("⚗️").font(.system(size: 78)).rotationEffect(.degrees(reduced ? 0 : Double(step) * 15))
+            Button("Leave Potion Rush") { dismiss() }.buttonStyle(.bordered)
             Text("Brew " + Adventure.potions[route]).font(.title.bold())
             Text((0..<3).map { ingredients[(route + $0) % 3] }.joined(separator: " → "))
             if store.progress.shopState.decor & 16 != 0 {
@@ -1002,8 +1008,17 @@ private struct Expedition: View {
         ended = true
         if mode == .speed && !round.event.completed && round.event.answers > 0 {
             round.event.completed = true
+            let before = store.progress.guild
             store.recordRound(round.event)
+            duel.collect(from: before, to: store.progress.guild)
+            if round.won { grantReward() }
+        } else if mode == .potion && step == 3 {
+            grantReward()
         }
+    }
+
+    private func grantReward() {
+        guard !store.isPreview else { return }
         store.updateAdventure { $0.finish(mode, hits: round.hits, route: route, day: day) }
     }
 
@@ -1012,7 +1027,7 @@ private struct Expedition: View {
             Image(systemName: round.won ? "trophy.fill" : "sparkles").font(.largeTitle).foregroundColor(.yellow)
             Text(round.won ? "Adventure complete" : "Try another expedition").font(.title.bold())
             Text("\(round.hits) of \(round.event.answers) correct").font(.headline)
-            Text(duel.summary).bold()
+            BattleLoot(duel: duel)
             if round.won && mode == .potion { Text(Adventure.effects[route]) }
             if round.won && mode == .dungeon { Text("🗝️ " + Adventure.halls[route] + " treasure recovered!") }
             if round.won && mode == .daily { Text("Today’s relic " + ["🪶","💍","🧭","🪬","🪞","💎","🪈"][day % 7]) }

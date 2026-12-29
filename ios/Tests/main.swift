@@ -91,6 +91,7 @@ for mode in [QuestMode.dungeon, .potion, .speed, .relaxed, .daily] {
             let choice = good ? q.answer : q.choices.first { $0 != q.answer }!
             precondition(expedition.submit(choice, elapsed: 2) == good)
             if good { expectedHits += 1 }
+            precondition(expedition.earnsOnAnswer == (expedition.event.completed && mode != .potion && expectedHits >= mode.goal))
             // These are the values the view reads during observable store updates.
             precondition(expedition.index == index && expedition.question.prompt == q.prompt)
             precondition(expedition.hit == good && expedition.selection == choice)
@@ -138,6 +139,17 @@ duel.strike(false, with: gear)
 precondition(duel.health == 30)
 for _ in 1...3 { duel.strike(true, with: gear) }
 precondition(duel.wounds == 0 && duel.damage == 23)
+var loot = Duel()
+var wallet = Guild()
+wallet.equippedCompanion = "owl"
+var credited = wallet
+credited.credit("duel-test", 4)
+credited.train()
+loot.collect(from: wallet, to: credited)
+precondition(loot.earned == 4 && loot.training == 1)
+loot.collect(from: credited, to: credited)
+precondition(loot.reward.isEmpty && loot.earned == 4 && loot.training == 1)
+
 var shop = Adventure()
 shop.finish(.potion, hits: 2, route: 0, day: 1)
 precondition(shop.recipes == 0)

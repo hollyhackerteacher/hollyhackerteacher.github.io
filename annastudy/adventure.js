@@ -102,13 +102,12 @@ window.QuestAdventure=(()=>{
     record.complete=()=>publish(true);
     return record;
   }
-  function results(kind,hits,count,won,patch={},story=''){
-    if(won)patch.medals=1<<kind;
-    change(patch);
+  function results(kind,hits,count,won,patch={},story='',summary=''){
+    if(won && patch){patch.medals=1<<kind;change(patch);}
     screen(won?'Adventure complete':'Try another expedition',
       '<div class="magical">'+(won?'🏅':'🌱')+'</div><p>'+hits+' of '+count+' correct. '+story+'</p>'+
       (won?'<p>'+modes[kind][1]+' medal · '+materials()+' total materials</p>':'')+
-      '<button id="again-adventure">Play again</button>');
+      summary+'<button id="again-adventure">Play again</button>');
     main.querySelector('#again-adventure').onclick=()=>kind===3?chooseHall():launch(kind);
   }
   function memory(){
@@ -147,7 +146,7 @@ window.QuestAdventure=(()=>{
       main.querySelector('#pairs').textContent=found.size+' pairs · '+tries+' turns';
     });
   }
-  function brew(hits,count,recipe){
+  function brew(hits,count,recipe,summary){
     const reagents=ingredients();
     const order=[recipe,(recipe+1)%3,(recipe+2)%3];
     let step=0;
@@ -160,11 +159,12 @@ window.QuestAdventure=(()=>{
     bind('[data-play=stir]',i=>{
       const good=i===order[step];
       if(good)step++;else step=0;
-      if(step===3){results(2,hits,count,true,{recipes:1<<recipe},potions[recipe]+' bottled! '+effects[recipe]);return;}
+      if(step===3){results(2,hits,count,true,{recipes:1<<recipe},potions[recipe]+' bottled! '+effects[recipe],summary);return;}
       main.querySelector('#stir').textContent=good?step+' of 3 added':'The cauldron fizzled. Start with '+reagents[order[0]]+'.';
       guide();
     });
   }
+  const goals=[1,4,3,6,3,4];
   function launch(kind,hall=0){
     window.BattleUI?.reset();
     if(kind===1)return memory();
@@ -178,13 +178,16 @@ window.QuestAdventure=(()=>{
     function finishRun(){
       if(ended)return;
       ended=true;
-      if(kind===0&&count<deck.length)record.complete();
-      if(kind===2&&hits>=3)return brew(hits,count,recipe);
-      const won=hits>=[1,4,3,6,3,4][kind];
-      const patch=kind===0?{speed:hits}:won&&kind===3?{vaults:1<<hall}:won&&daily?{daily:day}:{};
+      if(kind===0&&count<deck.length){
+        record.complete();
+        if(hits)change({speed:hits,medals:1});
+      }
+      if(kind===2&&hits>=3)return brew(hits,count,recipe,duel.summary);
+      const won=hits>=goals[kind];
+
       const story=kind===0?'Personal best: '+Math.max(hits,book.speed):won&&kind===3?'🗝️ '+halls[hall]+' treasure recovered!':
         won&&daily?'Today’s relic: '+['🪶','💍','🧭','🪬','🪞','💎','🪈'][day%7]:!won?'Use the answer hints and try again.':'';
-      results(kind,hits,count,won,patch,story);
+      results(kind,hits,count,won,null,story,duel.summary);
     }
     function ask(){
       const card=deck[count],brand=mix(card.brands)[0],answer=card.generic;
@@ -202,7 +205,11 @@ window.QuestAdventure=(()=>{
       const owl=main.querySelector('#owl-help');
       if(owl)owl.onclick=()=>{
         hintUsed=true;owl.remove();
-        [...main.querySelectorAll('[data-play=choice]')].filter(b=>b.textContent!==answer).slice(0,2).forEach(b=>b.disabled=true);
+        [...main.querySelectorAll('[data-play=choice]')].filter(b=>b.textContent!==answer).slice(0,2).forEach(b=>{
+          b.disabled=true;
+          b.classList.add('owl-eliminated');
+          b.setAttribute('aria-label',b.textContent+', eliminated by the owl');
+        });
       };
       const shown=Date.now(),pausedShown=window.BattleUI?.clock()||0;
       let answered=false;
@@ -218,13 +225,20 @@ window.QuestAdventure=(()=>{
         const good=options[i]===answer;
         count++;if(good)hits++;
         const last=count===deck.length||kind===3&&hits===6||kind===2&&hits===3;
+        duel.beginTurn();
         record(card,good,prompt,answer,Math.max(0,Date.now()-shown-((window.BattleUI?.clock()||0)-pausedShown)),last);
         for(const b of main.querySelectorAll('[data-play=choice]')){
           b.disabled=true;
           if(options[+b.dataset.index]===answer)b.classList.add('correct');
         }
         if(!good)main.querySelector('[data-play=choice][data-index="'+i+'"]')?.classList.add('wrong');
+        // Leaving during feedback must not forfeit a completed run. Brewing is a separate step.
+        if(last && kind!==2 && hits>=goals[kind]){
+          const patch=kind===0?{speed:hits}:kind===3?{vaults:1<<hall}:daily?{daily:day}:{};
+          change({...patch,medals:1<<kind});
+        }
         duel.play(good);
+        duel.collect();
         main.querySelector('#ad-feedback').textContent=good?(kind===3?'✨ Spell hit!':kind===2?'Collected '+ingredients()[(recipe+hits-1)%3]:'Correct!'):'Remember: '+brand+' → '+answer;
         const next=main.querySelector('#ad-next');next.hidden=false;next.textContent=last?(kind===2&&hits===3?'Brew':'Results'):'Next';
         next.onclick=last?finishRun:ask;next.focus();

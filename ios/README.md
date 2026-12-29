@@ -99,3 +99,10 @@ Build 4 carries this battle presentation and the Dungeon Run answer-state fix.
 The web game shares the forest/viper assets and uses `annastudy/battle-ui.js` and
 `battle-ui.css` for the overlay, spell feedback and pause dialog. Test both study
 and solo battles; paused time is excluded from the speed deadline and answer time.
+
+## Build 5 verification
+
+Use a detached checkout of the candidate on the local Mac. Run the catalog, Swift tests and unsigned Release build before testing on the simulator.
+Check small phones at XXL and XXXL, landscape at AX5 and a narrow iPad window. Scroll to Pause, Resume and Leave. With VoiceOver, verify the paused battle is hidden, feedback receives focus, and Next returns to the question. Check Reduce Motion, timer suspension on lock, and the visible exit during brewing.
+Leave Dungeon Run after the sixth hit before Results. Verify the medal and vault remain. Check that Potion Rush waits for brewing and that a second daily victory does not repeat the bounty.
+For an offline mobile web pass, run `node tests/battle-ui.cjs` from the root with Chrome and Playwright available to Node. All requests are intercepted and the session is synthetic.

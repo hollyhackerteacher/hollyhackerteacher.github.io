@@ -26,3 +26,11 @@ body.in-battle{background:#06152c;color:#fff0c7;overflow-x:hidden}
 
 .combat-shell>p:not(.combat-location):not(.combat-feedback){order:5;text-align:center}.combat-shell .combat-feedback:empty{display:none}
 @media(max-width:360px){.combat-shell .combat-spells{grid-template-columns:1fr}}
+.combat-shell .combat-hint{color:#fff0c7;background:#10152ee6;padding:8px;margin:0}
+.combat-spells button.owl-eliminated:disabled{opacity:.55!important;text-decoration:line-through;border-style:dashed}
+.combat-spells button.owl-eliminated:disabled::before{content:'×'}
+.combat-wallet{position:relative;display:grid;place-items:center;align-self:center;color:#efc977;font-weight:bold}
+.combat-token{position:absolute;pointer-events:none;white-space:nowrap;background:#17132c;color:#ffdf87;padding:6px 12px;z-index:2}
+.battle-loot{display:block;background:#15152e;color:#ffdf87;padding:16px;text-align:center;font-weight:bold;margin:12px 0}
+@media(prefers-reduced-motion:no-preference){.battle-loot{animation:loot-rise .45s ease-out}}
+@keyframes loot-rise{from{transform:translateY(12px);opacity:0}to{transform:translateY(0);opacity:1}}

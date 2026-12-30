@@ -262,6 +262,19 @@ struct Duel {
     var health = 30, wounds = 0, combo = 0, best = 0, wins = 0, damage = 0
     var distance = 190.0
     var bounty = false
+    private(set) var earned = 0, training = 0
+    private(set) var reward = ""
+
+    mutating func collect(from before: Guild, to after: Guild) {
+        let pet = before.equippedCompanion
+        let gold = max(0, after.coins - before.coins)
+        let xp = max(0, (after.companionXp[pet] ?? 0) - (before.companionXp[pet] ?? 0))
+        earned += gold
+        training += xp
+        reward = [gold > 0 ? "+\(gold) coins" : nil, xp > 0 ? "+\(xp) XP" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     var summary: String { "\(wins) defeated · Best combo ×\(best)" }
 
     mutating func strike(_ good: Bool, with book: Guild) {
@@ -458,6 +471,8 @@ struct ExpeditionRound {
 
     var question: Question { questions[index] }
     var won: Bool { hits >= mode.goal }
+    // Potion ingredients still need to be brewed before the recipe is earned.
+    var earnsOnAnswer: Bool { event.completed && won && mode != .potion }
     var hit: Bool { selection == question.answer }
 
     mutating func submit(_ choice: String, elapsed: Double) -> Bool? {

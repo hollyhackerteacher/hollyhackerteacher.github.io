@@ -104,6 +104,37 @@ struct BattleInterlude<Content: View>: View {
     }
 }
 
+struct BattleLoot: View {
+    let duel: Duel
+    @EnvironmentObject private var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var appeared = false
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(duel.summary).bold()
+            Text("+\(duel.earned) coins" + (duel.training > 0 ? " · +\(duel.training) companion XP" : ""))
+                .foregroundStyle(BattleInk.gold)
+            Text("\(store.progress.records.values.filter { $0.stage == 3 }.count) cards mastered")
+        }
+        .frame(maxWidth: .infinity).padding(14).modifier(RunePanel(accent: BattleInk.gold))
+        .accessibilityElement(children: .combine)
+        .scaleEffect(appeared || reduced ? 1 : 0.9)
+        .onAppear { withAnimation(reduced ? nil : .spring()) { appeared = true } }
+    }
+}
+
+private struct FlyingLoot: View {
+    let title: String
+    @State private var landed = false
+    var body: some View {
+        Text(title).font(.headline).foregroundStyle(BattleInk.gold)
+            .padding(8).background(BattleInk.night, in: Capsule())
+            .offset(y: landed ? 0 : 110).opacity(landed ? 0 : 1)
+            .onAppear { withAnimation(.easeIn(duration: 0.85)) { landed = true } }
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// A shared, live combat surface. Answer recording stays with the owning round.
 struct BattleArena: View {
     let duel: Duel
@@ -128,6 +159,10 @@ struct BattleArena: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
 
+    private enum Focus: Hashable { case question, feedback, resume }
+    @AccessibilityFocusState private var focus: Focus?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
     private var resolved: Bool { selection != nil }
     private var wave: Int { max(1, duel.wins + (resolved && duel.health == 0 ? 0 : 1)) }
     private var enemy: Int { (wave - 1) % 4 }
@@ -147,22 +182,27 @@ struct BattleArena: View {
                 BattleBackdrop()
                 LinearGradient(colors: [.clear, BattleInk.night.opacity(0.1), BattleInk.night.opacity(0.65)],
                                startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-                if typeSize.isAccessibilitySize || (!wide && geometry.size.height < 650) {
+                ScrollViewReader { reader in
                     ScrollView {
-                        portrait(height: max(geometry.size.height, 1000), accessible: true)
-                            .frame(width: max(1, geometry.size.width - 40)).padding(20)
+                        if wide && typeSize < .xxLarge && geometry.size.width >= 650 {
+                            HStack(spacing: 24) {
+                                VStack(spacing: 10) { header; meters; question; actors.frame(minHeight: 90); footer }
+                                VStack(spacing: 12) { progressLine; spells; response }
+                                    .frame(width: geometry.size.width * 0.46)
+                            }.padding(.horizontal, 24).padding(.vertical, 8)
+                            .frame(minHeight: geometry.size.height)
+                        } else {
+                            portrait(height: max(1, geometry.size.height - 16))
+                                .padding(.horizontal, geometry.size.width < 375 ? 14 : 20).padding(.vertical, 8)
+                                .frame(maxWidth: 680).frame(maxWidth: .infinity)
+                        }
                     }
-                } else if wide {
-                    HStack(spacing: 24) {
-                        VStack(spacing: 10) { header; meters; question; actors.frame(maxHeight:.infinity); footer }
-                        VStack(spacing: 12) { progressLine; spells; response }
-                            .frame(width: geometry.size.width * 0.46)
-                    }.padding(.horizontal, 24).padding(.vertical, 8)
-                } else {
-                    portrait(height: geometry.size.height, accessible: false)
-                        .padding(.horizontal, geometry.size.width < 375 ? 14 : 20).padding(.vertical, 8)
-                        .frame(maxWidth: 680).frame(maxWidth:.infinity, maxHeight:.infinity)
+                    .onChange(of: resolved) { answered in
+                        reader.scrollTo(answered ? "feedback" : "header", anchor: answered ? .bottom : .top)
+                        focus = answered ? .feedback : .question
+                    }
                 }
+                .disabled(paused).accessibilityHidden(paused)
                 if paused { pauseMenu }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -171,29 +211,32 @@ struct BattleArena: View {
         .toolbar(.hidden, for: .navigationBar, .tabBar)
         .navigationBarBackButtonHidden()
         .preferredColorScheme(.dark)
+        .onChange(of: paused) { value in
+            focus = value ? .resume : (resolved ? .feedback : .question)
+        }
         .onChange(of: phase) { if $0 != .active { paused = true } }
     }
 
-    private func portrait(height: CGFloat, accessible: Bool) -> some View {
+    private func portrait(height: CGFloat) -> some View {
         VStack(spacing: 10) {
             header
             progressLine
             meters
             Spacer(minLength: 0)
             question
-            actors.frame(minHeight: accessible ? 150 : 64, idealHeight: 150, maxHeight: accessible ? 150 : 180)
+            actors.frame(height: min(150, max(90, height * 0.18)))
                 .layoutPriority(-1)
             Spacer(minLength: 0)
             spells
             response
             footer
         }
-        .frame(minHeight: accessible ? height : nil)
+        .frame(minHeight: height)
     }
 
     private var header: some View {
         VStack(spacing: 12) {
-            if typeSize.isAccessibilitySize {
+            if typeSize >= .xxLarge {
                 HStack {
                     Button { paused = true } label: { Image(systemName: "chevron.left").font(.system(size:20,weight:.bold)).frame(width:44,height:44).modifier(RunePanel()) }
                         .accessibilityLabel("Leave battle")
@@ -203,7 +246,13 @@ struct BattleArena: View {
                 }
                 Text(title).font(.title2.bold()).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
             } else { standardHeader }
-        }.buttonStyle(.plain)
+            let guild = store.progress.guild
+            Text("\(guild.coins) coins" + (guild.equippedCompanion.isEmpty ? "" : " · \(guild.companionXp[guild.equippedCompanion] ?? 0) XP"))
+                .font(.caption.bold()).foregroundStyle(BattleInk.gold)
+                .overlay {
+                    if resolved && !reduced && !duel.reward.isEmpty { FlyingLoot(title: duel.reward) }
+                }
+        }.buttonStyle(.plain).id("header").zIndex(1)
     }
 
     private var standardHeader: some View {
@@ -223,7 +272,7 @@ struct BattleArena: View {
     }
 
     @ViewBuilder private var progressLine: some View {
-        if typeSize.isAccessibilitySize {
+        if typeSize >= .xxLarge {
             VStack(spacing: 8) {
                 Text(location).font(.headline).multilineTextAlignment(.center)
                 Text("\(progress) of \(goal)").font(.subheadline.bold())
@@ -249,7 +298,7 @@ struct BattleArena: View {
     }
 
     private var meters: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:12)) : AnyLayout(HStackLayout(spacing:12))
+        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing:12)) : AnyLayout(HStackLayout(spacing:12))
         return layout {
             meter("Guard \(guardValue) / \(limit)", value:guardValue, total:limit, tint:BattleInk.mint)
             meter(["Bog viper", "Stinger", "Wyrm", "Wisp"][enemy] + " \(health) / 30", value:health,total:30,tint:.pink)
@@ -269,7 +318,7 @@ struct BattleArena: View {
 
     private var question: some View {
         VStack(spacing:0) {
-            Text(prompt).font(.system(.title3,design:.rounded).bold())
+            Text(prompt).accessibilityFocused($focus, equals: .question).font(.system(.title3,design:.rounded).bold())
                 .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 .padding(.horizontal,16).padding(.vertical,12).frame(maxWidth:.infinity)
                 .modifier(RunePanel())
@@ -295,7 +344,7 @@ struct BattleArena: View {
                 Text("CHOOSE YOUR SPELL").font(.caption.bold()).tracking(1.5).multilineTextAlignment(.center)
                 Rectangle().frame(height:1).opacity(0.5)
             }.foregroundStyle(BattleInk.gold)
-            if typeSize.isAccessibilitySize {
+            if typeSize >= .xxLarge {
                 VStack(spacing:12) { spellChoices }
             } else {
                 SpellGrid { spellChoices }
@@ -338,22 +387,24 @@ struct BattleArena: View {
             Text(damageMessage).font(.subheadline.bold()).foregroundStyle(resolved && duel.damage == 0 ? .pink : BattleInk.gold)
                 .multilineTextAlignment(.center).accessibilityLabel(damageMessage)
             if resolved {
-                Text(feedback).font(.caption).multilineTextAlignment(.center)
+                Text(feedback + (duel.reward.isEmpty ? "" : " · " + duel.reward))
+                    .font(.caption).multilineTextAlignment(.center)
+                    .accessibilityFocused($focus, equals: .feedback)
                 Button(action:next) {
                     Label(nextTitle,systemImage:"arrow.right").font(.headline.bold())
                         .padding(.horizontal,24).padding(.vertical,12).frame(minHeight:44)
                         .modifier(RunePanel(accent:BattleInk.mint))
                 }.buttonStyle(.plain)
             }
-        }.frame(maxWidth:.infinity).accessibilityElement(children:.contain)
+        }.frame(maxWidth:.infinity).accessibilityElement(children:.contain).id("feedback")
     }
 
     private var footer: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:8)) : AnyLayout(HStackLayout())
+        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing:8)) : AnyLayout(HStackLayout())
         return layout {
             Text(["Moonfen", "Ember Ridge", "Violet Vale", "Spirit Wood"][enemy] + " · Encounter \(wave)")
                 .multilineTextAlignment(.center)
-            if !typeSize.isAccessibilitySize { Spacer() }
+            if typeSize < .xxLarge { Spacer() }
             Text("Combo ×\(duel.combo)").monospacedDigit()
         }.font(.caption.bold()).foregroundStyle(BattleInk.mint).padding(.top,4)
     }
@@ -361,13 +412,20 @@ struct BattleArena: View {
     private var pauseMenu: some View {
         ZStack {
             BattleInk.night.opacity(0.92).ignoresSafeArea()
-            VStack(spacing:22) {
-                Image(systemName:"moon.stars.fill").font(.largeTitle).foregroundStyle(BattleInk.gold)
-                Text("Battle paused").font(.title.bold())
-                Text("Your next spell can wait.").font(.subheadline)
-                Button("Resume battle") { paused = false }.font(.headline.bold()).padding(16).modifier(RunePanel(accent:BattleInk.mint))
-                Button("Leave battle") { dismiss() }.padding(12)
-            }.padding(32).modifier(RunePanel()).padding(24)
+            GeometryReader { size in
+                ScrollView {
+                    VStack(spacing: 18) {
+                        Image(systemName: "moon.stars.fill").font(.largeTitle).foregroundStyle(BattleInk.gold)
+                        Text("Battle paused").font(.title.bold())
+                        Text("Your next spell can wait.").font(.subheadline)
+                        Button("Resume battle") { paused = false }
+                            .font(.headline.bold()).padding(16).modifier(RunePanel(accent: BattleInk.mint))
+                            .accessibilityFocused($focus, equals: .resume)
+                        Button("Leave battle") { dismiss() }.padding(12)
+                    }.multilineTextAlignment(.center).padding(20).modifier(RunePanel()).padding(16)
+                    .frame(maxWidth: .infinity, minHeight: size.size.height)
+                }
+            }
         }.accessibilityAddTraits(.isModal)
     }
 }
